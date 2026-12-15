@@ -1,0 +1,89 @@
+/* Caden design system: tokens.
+   Calm precision. One living thing on screen, everything else quiet.
+   Ion is Caden's presence colour: use it only for Caden and its focus. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("../fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* Graphite (dark, default) */
+  --bg: #0b0c0e;
+  --bg-raised: #121317;
+  --surface: rgba(255, 255, 255, 0.035);
+  --hairline: rgba(255, 255, 255, 0.09);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --text: #ecedf0;
+  --text-2: #a3a6ae;
+  --text-3: #6b6f78;
+  --ion: #b4bcff;
+  --ion-soft: rgba(180, 188, 255, 0.14);
+  --ion-rgb: 180, 188, 255;
+  --warn: #f2c48d;
+  --error: #ff9d9d;
+
+  /* Type */
+  --font: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --t-micro: 11px;
+  --t-small: 13px;
+  --t-body: 15px;
+  --t-lead: clamp(20px, 2.2vw, 26px);
+  --t-display: clamp(28px, 4vw, 44px);
+  --t-stat: clamp(44px, 7vw, 84px);
+  --tracking-tight: -0.02em;
+  --tracking-mono: 0.02em;
+
+  /* Space (4px grid) */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 72px;
+
+  /* Shape */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+
+  /* Motion: three speeds, one spring family (see js/spring.js) */
+  --dur-micro: 120ms;
+  --dur-standard: 280ms;
+  --dur-presence: 900ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+:root[data-theme="paper"] {
+  --bg: #f4f3ef;
+  --bg-raised: #fbfaf7;
+  --surface: rgba(0, 0, 0, 0.03);
+  --hairline: rgba(0, 0, 0, 0.09);
+  --hairline-strong: rgba(0, 0, 0, 0.18);
+  --text: #15161a;
+  --text-2: #50535b;
+  --text-3: #868991;
+  --ion: #4f5bd5;
+  --ion-soft: rgba(79, 91, 213, 0.1);
+  --ion-rgb: 79, 91, 213;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 1ms;
+    --dur-standard: 1ms;
+    --dur-presence: 1ms;
+  }
+}
