@@ -1,116 +1,60 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Caden, your home's voice</title>
-<meta name="description" content="Caden is a friendly voice agent that follows you from screen to screen around your home. Powered by Cloak.">
-<meta name="theme-color" content="#F2EEE5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preload" href="fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/syne-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/caden.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c0e" />
+  <meta name="description" content="Caden, your assistant." />
+  <title>Caden</title>
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/app.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23b4bcff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23b4bcff'/%3E%3C/svg%3E" />
 </head>
 <body>
-<div class="sky" aria-hidden="true">
-  <div class="sky-layer sky-day"></div><div class="sky-layer sky-night"></div>
-</div>
-<canvas id="wave" class="wave" aria-hidden="true"></canvas>
+  <div id="app" data-state="idle">
+    <header class="bar">
+      <div class="mark"><span class="mark-dot"></span>Caden</div>
+      <div class="bar-actions">
+        <button class="chip" id="newChat" title="New conversation">New</button>
+        <button class="chip" id="voiceToggle" aria-pressed="false" title="Speak replies">Voice</button>
+        <button class="icon-btn" id="themeToggle" title="Light or dark" aria-label="Switch theme">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M10 3.5a6.5 6.5 0 0 0 0 13z" /></svg>
+        </button>
+      </div>
+    </header>
 
-<header class="top" id="top" hidden>
-  <button class="options-btn" id="btnOptions" aria-label="Options" aria-haspopup="menu" aria-expanded="false"><i class="ph ph-dots-nine" aria-hidden="true"></i></button>
-  <!-- status + controls live in the wheel and Settings now; kept for the code that updates them -->
-  <div hidden>
-    <div class="where" id="where"></div>
-    <span class="dot" id="dotNet"></span><span class="dot" id="dotMic"></span><span class="dot" id="dotCam"></span>
-    <button id="btnFull" aria-pressed="false" hidden><i class="ph ph-corners-out" aria-hidden="true"></i></button>
-    <button id="btnSettings"><i class="ph ph-gear" aria-hidden="true"></i></button>
+    <main class="stage">
+      <div class="presence" id="presence">
+        <canvas id="field" aria-hidden="true"></canvas>
+        <div class="activity mono" id="activity" aria-live="polite"></div>
+      </div>
+      <div class="center" id="center"></div>
+      <aside class="side" id="side"></aside>
+      <aside class="cues" id="cues" aria-live="polite"></aside>
+      <section class="talk" id="talk" aria-live="polite">
+        <p class="you" id="you"></p>
+        <p class="caden" id="said"></p>
+      </section>
+    </main>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <input id="ask" name="ask" placeholder="Ask Caden" aria-label="Ask Caden" enterkeyhint="send" />
+      <button type="button" class="mic" id="mic" aria-label="Talk to Caden" title="Talk (hold Space)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
+        <span class="mic-ring"></span>
+      </button>
+    </form>
+
+    <dialog id="gate" class="sheet">
+      <form method="dialog">
+        <p class="sheet-title">Access code</p>
+        <p class="sheet-sub">Caden is private for now.</p>
+        <input id="gateCode" type="password" autocomplete="off" aria-label="Access code" />
+        <button class="chip solid">Continue</button>
+      </form>
+    </dialog>
   </div>
-</header>
-
-<main class="stage" id="stage" hidden>
-  <div class="clock" id="clock" aria-hidden="true"><b id="clockTime"></b><span id="clockDate"></span></div>
-
-  <section class="here" id="here" aria-live="polite">
-    <div class="orb-slot"><div id="orb" role="button" tabindex="0" aria-label="Talk to Caden"></div></div>
-    <div class="caption">
-      <div class="you" id="capYou"></div>
-      <div class="said" id="capSaid"></div>
-    </div>
-    <div class="hint" id="hint">Say <kbd>Hey Caden</kbd></div>
-  </section>
-
-  <section class="away" id="away" hidden aria-live="polite">
-    <h2 id="awayTitle">Caden is in another room</h2>
-    <p id="awaySub"></p>
-    <button class="btn primary" id="btnSummon">Call Caden here</button>
-  </section>
-</main>
-
-<footer class="dock" id="dock" hidden>
-  <form class="typebar" id="typebar" hidden>
-    <label class="sr" for="typeIn">Type to Caden</label>
-    <input class="input" id="typeIn" autocomplete="off" placeholder="Type to Caden…">
-    <button class="btn primary small" type="submit">Send</button>
-  </form>
-  <nav class="rooms" id="rooms" aria-label="Devices in this home"><span class="puck" id="puck" aria-hidden="true"></span></nav>
-</footer>
-
-<!-- onboarding -->
-<section class="setup" id="setup" hidden>
-  <div class="setup-card">
-
-    <div class="step" data-step="hello">
-      <h1>Hi, I'm Caden.</h1>
-      <p>I live on the screens around your home and follow you from room to room. Say my name and I'll listen.</p>
-      <button class="btn primary" data-go="create">Start a new home</button>
-      <button class="btn" data-go="join">Join my home</button>
-    </div>
-
-    <div class="step" data-step="join" hidden>
-      <h1>Join a home</h1>
-      <p>On a screen that already has Caden, open Settings and tap Show QR code. Then scan it here.</p>
-      <div class="cam-box qr-box" id="qrBox" hidden><span class="qr-frame" aria-hidden="true"></span><span class="qr-hint">Point at the QR code</span></div>
-      <button class="btn primary" id="btnScan" type="button"><i class="ph ph-qr-code" aria-hidden="true"></i>Scan QR code</button>
-      <div class="field"><label for="joinCode">Or type the home code</label><input class="input" id="joinCode" placeholder="sunny-otter-42" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
-      <div class="row"><button class="btn ghost" data-go="hello">Back</button><button class="btn" id="btnJoin">Join</button></div>
-    </div>
-
-    <div class="step" data-step="device" hidden>
-      <h1>Where am I?</h1>
-      <p>Give this device a room so I know where I am when I hop over.</p>
-      <div class="field"><label for="devName">Device name</label><input class="input" id="devName" maxlength="24"></div>
-      <div class="field"><label>Room</label><div class="chips" id="roomChips"></div></div>
-      <div class="field"><label for="roomOther" class="sr">Other room</label><input class="input" id="roomOther" placeholder="Or type a room…" maxlength="24"></div>
-      <button class="btn primary" data-go="senses">Next</button>
-    </div>
-
-    <div class="step" data-step="senses" hidden>
-      <h1>Let me see and hear</h1>
-      <p>I use the microphone for my name, and the camera to recognize faces so I can come find you. Video never leaves this device.</p>
-      <button class="btn primary" id="btnSenses">Turn on mic &amp; camera</button>
-      <button class="btn ghost" id="btnMicOnly">Mic only</button>
-      <p class="fine">You can change this any time in Settings.</p>
-    </div>
-  </div>
-</section>
-
-<video id="cam" playsinline muted autoplay hidden></video>
-<div id="sheetHost"></div>
-<div class="clocks" id="clocks" aria-live="polite"></div>
-<div class="notices" id="notices" aria-live="assertive"></div>
-<div class="dimmer" id="dimmer" aria-hidden="true"></div>
-
-<script type="module" src="js/app.js"></script>
-<script>
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/CadenApp/.test(navigator.userAgent)) {
-    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-  }
-</script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>

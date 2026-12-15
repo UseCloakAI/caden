@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Caden design gallery</title>
+  <meta name="claude:search" content="A design gallery for Caden, a voice assistant: an animated point-cloud sphere you can switch between idle, listening, thinking and speaking, plus sample visual answer cards such as a weather card, a stat, charts, a list, a table, a timeline and a comparison, in a dark graphite look with an indigo accent." />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/app.css" />
+  <style>
+    body { overflow: auto; }
+    .g { max-width: 1120px; margin: 0 auto; padding: var(--s6) var(--s5) var(--s8); }
+    .g h1 { font-size: var(--t-display); font-weight: 400; letter-spacing: -0.03em; margin: 0 0 var(--s2); }
+    .g .lede { color: var(--text-2); margin: 0 0 var(--s6); max-width: 60ch; }
+    .g .row { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s5); }
+    .g .orb { position: relative; height: 380px; border: 1px solid var(--hairline); border-radius: var(--r-lg); margin-bottom: var(--s6); overflow: hidden; }
+    .g .orb canvas { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; transform: translate(-50%, -50%); }
+    .g .orb .stats { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: var(--text-3); }
+    .g .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--s4); align-items: start; }
+    .g .wide { grid-column: 1 / -1; }
+    .g .label { font: 400 var(--t-micro) var(--mono); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.12em; margin: 0 0 var(--s2); }
+  </style>
+</head>
+<body>
+  <div class="g">
+    <h1>Caden</h1>
+    <p class="lede">Design gallery: the Field in each state and every visual template, with sample data. Used to check motion and layout before anything goes live.</p>
+    <div class="row" id="states"></div>
+    <div class="orb"><canvas id="field"></canvas><div class="stats mono" id="stats"></div></div>
+    <div class="row"><button class="chip" id="replay">Replay visuals</button><button class="chip" id="theme">Light or dark</button></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <script type="module">
+    import { Field, STATES } from "./js/field.js";
+    import { buildScene, Stage } from "./js/scene.js";
+    import { springIn } from "./js/spring.js";
+
+    let field = null;
+    try { field = new Field(document.getElementById("field")); field.start(); } catch {}
+    let t = 0;
+    if (field) field.setLevelSource(() => (field.state === "speaking" ? 0.35 + 0.3 * Math.abs(Math.sin((t += 0.016) * 7)) * Math.abs(Math.sin(t * 2.1)) : 0));
+    for (const s of STATES) {
+      const b = document.createElement("button");
+      b.className = "chip"; b.textContent = s; b.setAttribute("aria-pressed", String(s === "idle"));
+      b.onclick = () => { field?.setState(s); document.querySelectorAll("#states .chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); };
+      document.getElementById("states").append(b);
+    }
+    if (field) setInterval(() => { const s = field.stats(); document.getElementById("stats").textContent = `avg ${s.avg.toFixed(1)}ms  p95 ${s.p95.toFixed(1)}ms  pts ${s.count}  res ${s.scale.toFixed(2)}`; }, 500);
+    else document.getElementById("stats").textContent = "WebGL2 not available";
+
+    const SAMPLES = [
+      { kind: "weather", layout: "side", data: { place: "Corona, California", unit: "°F", now: { temp: 71, condition: "partly", label: "Partly cloudy" }, high: 74, low: 51,
+        hours: ["14:00","15:00","16:00","17:00","18:00","19:00","20:00","21:00"].map((t, i) => ({ t, temp: [71,72,71,68,63,59,56,54][i] })),
+        days: [["Tue",74,51,"partly"],["Wed",70,49,"cloudy"],["Thu",63,50,"rain"],["Fri",61,47,"storm"],["Sat",66,45,"clear"]].map(([d,hi,lo,condition]) => ({ d, hi, lo, condition })) } },
+      { kind: "stat", layout: "side", title: "Monthly spend", data: { value: "$2,418.50", label: "Across all categories in November", delta: "12% under October", trend: "down", sub: "Groceries were the biggest drop." } },
+      { kind: "chart", layout: "center", title: "Average temperature by month", data: { type: "area", unit: "°F", series: [{ name: "Corona", points: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map((x, i) => ({ x, y: [56,57,60,64,68,74,80,81,78,71,63,56][i] })) }] }, cues: ["Peaks in August", "Coolest in Dec and Jan"] },
+      { kind: "chart", layout: "center", title: "Phone plans, monthly cost", data: { type: "bar", series: [{ name: "Cost", points: [{ x: "Plan A", y: 90 }, { x: "Plan B", y: 75 }, { x: "Plan C", y: 60 }, { x: "Plan D", y: 105 }] }] } },
+      { kind: "list", layout: "center", title: "Tomorrow", data: { ordered: true, items: [{ title: "Leave by 7:20", detail: "Traffic on the 15 is heavy after 7:30", meta: "7:20" }, { title: "Pick up the package", detail: "Front desk closes at noon", meta: "11:30" }, { title: "Call about the internet bill", meta: "2:00" }] } },
+      { kind: "table", layout: "center", title: "Three laptops", data: { columns: ["Model", "Weight", "Battery", "Price"], rows: [["Air 13", "2.7 lb", "18 h", "$999"], ["XPS 14", "3.4 lb", "14 h", "$1,299"], ["Zenbook", "2.9 lb", "15 h", "$849"]] } },
+      { kind: "timeline", layout: "center", title: "Getting a passport", data: { events: [{ when: "Week 1", title: "Book the appointment", detail: "Post offices fill up two weeks out" }, { when: "Week 2", title: "Apply in person" }, { when: "Weeks 4 to 8", title: "Processing" }, { when: "Week 8", title: "Passport arrives" }] } },
+      { kind: "compare", layout: "center", title: "Train or drive", data: { items: [{ name: "Train", verdict: "Calmer", points: ["2 h 10 min", "$38 each way", "Work on the way"] }, { name: "Drive", verdict: "Faster door to door", points: ["1 h 40 min", "About $25 in gas", "Parking is $20"] }] } },
+      { kind: "custom", layout: "center", title: "How a heat pump moves heat", data: { alt: "Heat flows from outside air into the house", svg: '<svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg"><style>.a{stroke:var(--ion);stroke-width:2;fill:none;stroke-dasharray:6 8;animation:m 1.6s linear infinite}@keyframes m{to{stroke-dashoffset:-28}}text{fill:var(--text-2);font-size:12px}</style><rect x="20" y="50" width="110" height="100" rx="10" fill="none" stroke="var(--hairline)"/><rect x="270" y="50" width="110" height="100" rx="10" fill="none" stroke="var(--hairline)"/><path class="a" d="M130 85 C190 60 210 60 270 85"/><path class="a" d="M270 115 C210 140 190 140 130 115"/><text x="75" y="105" text-anchor="middle">Outside air</text><text x="325" y="105" text-anchor="middle">Your home</text><text x="200" y="40" text-anchor="middle">heat in</text></svg>' } },
+    ];
+
+    const grid = document.getElementById("grid");
+    function render() {
+      grid.textContent = "";
+      SAMPLES.forEach((sc, i) => {
+        const cell = document.createElement("div");
+        if (sc.layout === "center" && (sc.kind === "chart" || sc.kind === "table")) cell.className = "wide";
+        const lab = document.createElement("p");
+        lab.className = "label"; lab.textContent = `${sc.kind} · ${sc.layout}`;
+        cell.append(lab);
+        const card = buildScene(sc);
+        cell.append(card);
+        grid.append(cell);
+        springIn(card, { delay: i * 70 });
+        card.querySelectorAll(".list li, tbody tr, .tl-ev, .cmp, .wx-day").forEach((r, k) => springIn(r, { delay: i * 70 + 140 + k * 45 }));
+      });
+    }
+    render();
+    document.getElementById("replay").onclick = render;
+    document.getElementById("theme").onclick = () => {
+      const r = document.documentElement;
+      r.dataset.theme = r.dataset.theme === "paper" ? "graphite" : "paper";
+    };
+  </script>
+</body>
+</html>

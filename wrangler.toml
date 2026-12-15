@@ -1,0 +1,24 @@
+# Caden: one Worker serves the site and the brain. Not deployed yet.
+# Before the first deploy (with Weston's yes):
+#   - KV binding PROVIDER_KEYS (same namespace as Cloak's keys, read only here)
+#     or a NVIDIA_KEYS secret (comma-separated)
+#   - optional secrets: ACCESS_CODE, TAVILY_KEY
+#   - custom domain caden.usecloak.org (routes below, commented until then)
+name = "caden"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "."
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/v1/*"]
+
+[[kv_namespaces]]
+binding = "PROVIDER_KEYS"
+id = "0778af1d9ecb491ba397cc9ae0e2b064"
+
+# [[routes]]
+# pattern = "caden.usecloak.org"
+# custom_domain = true

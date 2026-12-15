@@ -1,9 +1,3 @@
-.DS_Store
-node_modules/
-*.apk
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-.env
-.env.*
+node_modules
+.wrangler
+.dev.vars
