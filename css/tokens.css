@@ -1,6 +1,5 @@
 /* Caden design system: tokens.
-   Calm precision. One living thing on screen, everything else quiet.
-   Ion is Caden's presence colour: use it only for Caden and its focus. */
+   Deep space, hairlines, one warm accent for Caden at work. */
 
 @font-face {
   font-family: "Geist";
@@ -16,20 +15,23 @@
 }
 
 :root {
-  /* Graphite (dark, default) */
-  --bg: #0b0c0e;
-  --bg-raised: #121317;
-  --surface: rgba(255, 255, 255, 0.035);
-  --hairline: rgba(255, 255, 255, 0.09);
-  --hairline-strong: rgba(255, 255, 255, 0.16);
-  --text: #ecedf0;
-  --text-2: #a3a6ae;
-  --text-3: #6b6f78;
-  --ion: #b4bcff;
-  --ion-soft: rgba(180, 188, 255, 0.14);
-  --ion-rgb: 180, 188, 255;
-  --warn: #f2c48d;
-  --error: #ff9d9d;
+  /* Deep space (dark, default). Ice is structure and memory, amber is Caden at work. */
+  --bg: #04060a;
+  --bg-raised: #0a101b;
+  --surface: rgba(143, 211, 255, 0.05);
+  --hairline: rgba(143, 211, 255, 0.13);
+  --hairline-strong: rgba(143, 211, 255, 0.28);
+  --text: #e6edf5;
+  --text-2: #9aa8b8;
+  --text-3: #5d6b7c;
+  --ion: #8fd3ff;
+  --ion-soft: rgba(143, 211, 255, 0.12);
+  --ion-rgb: 143, 211, 255;
+  --amber: #ff8a3d;
+  --amber-rgb: 255, 138, 61;
+  --mint: #7dffb3;
+  --warn: #ffc56b;
+  --error: #ff8f8f;
 
   /* Type */
   --font: "Geist", ui-sans-serif, system-ui, sans-serif;

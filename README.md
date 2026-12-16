@@ -37,14 +37,15 @@ node --test test/*.test.js              # tests
 npx wrangler dev                        # site + brain on localhost (needs NVIDIA keys)
 ```
 
-Put keys in `.dev.vars` as `NVIDIA_KEYS=key1,key2` for local runs. Open `/?stats` to see frame times, `/?lite` to force the low-end Field.
+Put keys in `.dev.vars` as `NVIDIA_KEYS=key1,key2` for local runs. Open `/?stats` to see frame times, `/?lite` to force the low-end tier (30 fps cap), `/?full` to turn it off.
 
-## Deploy (not done yet)
+## Deploy
 
-1. `npx wrangler deploy` (uses the `PROVIDER_KEYS` KV namespace for NVIDIA keys, read only).
-2. Optional secrets: `ACCESS_CODE` (keeps it private), `TAVILY_KEY`.
-3. Add caden.usecloak.org as the Worker's custom domain.
+Pushing to `main` deploys through Cloudflare Workers Builds (`npx wrangler deploy`): the Worker, the `Core` Durable Object (memory graph and background jobs, SQLite storage) and caden.usecloak.org.
+
+- Secret `ACCESS_CODE` is required: without it Caden stays closed. Set it in the dashboard (Worker > Settings > Variables and Secrets, type Secret).
+- Optional secrets: `SESSION_SECRET` (otherwise the Core makes its own cookie key), `TAVILY_KEY`.
 
 ## Not in this slice yet
 
-Accounts and memory, integrations (email, calendar), NVIDIA speech-to-text (voice input uses the browser's for now: Chrome, Edge, Safari), and a live probe of which heavy models answer on our keys.
+Integrations (email, calendar), NVIDIA speech-to-text (voice input uses the browser's for now: Chrome, Edge, Safari), and a live probe of which heavy models answer on our keys.

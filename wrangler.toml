@@ -1,9 +1,9 @@
-# Caden: one Worker serves the site and the brain. Not deployed yet.
-# Before the first deploy (with Weston's yes):
-#   - KV binding PROVIDER_KEYS (same namespace as Cloak's keys, read only here)
+# Caden: one Worker serves the site; the Core Durable Object holds memory and
+# runs jobs. Deployed by Workers Builds from main.
+#   - KV PROVIDER_KEYS (same namespace as Cloak's keys, read only here)
 #     or a NVIDIA_KEYS secret (comma-separated)
-#   - optional secrets: ACCESS_CODE, TAVILY_KEY
-#   - custom domain caden.usecloak.org (routes below, commented until then)
+#   - secrets: ACCESS_CODE (required, Caden stays closed without it),
+#     optional SESSION_SECRET (else the Core makes its own signing key), optional TAVILY_KEY
 name = "caden"
 main = "worker/index.js"
 compatibility_date = "2026-12-01"
@@ -19,6 +19,14 @@ run_worker_first = ["/v1/*"]
 binding = "PROVIDER_KEYS"
 id = "0778af1d9ecb491ba397cc9ae0e2b064"
 
-# [[routes]]
-# pattern = "caden.usecloak.org"
-# custom_domain = true
+[[durable_objects.bindings]]
+name = "CORE"
+class_name = "Core"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Core"]
+
+[[routes]]
+pattern = "caden.usecloak.org"
+custom_domain = true
