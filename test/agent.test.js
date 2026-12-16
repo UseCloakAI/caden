@@ -1,7 +1,9 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runTurn, parseRoute, cleanHistory } from "../worker/brain.js";
+import { parseRoute, cleanHistory } from "../worker/brain.js";
+import { runAgent, applyMemories, weatherScene } from "../worker/agent.js";
+import { memStore } from "./mem-store.js";
 import { streamChat } from "../worker/nvidia.js";
 import { MODELS } from "../worker/models.js";
 import { _reset } from "../worker/keys.js";
@@ -14,7 +16,7 @@ const collect = async (it) => {
   for await (const ev of it) out.push(ev);
   return out;
 };
-const ask = (q) => runTurn(env, { messages: [{ role: "user", content: q }], context: { timezone: "America/Los_Angeles", localTime: "Monday" } });
+const ask = (q, store = memStore()) => runAgent(env, { prompt: q, context: { timezone: "America/Los_Angeles", localTime: "Monday" }, store });
 
 beforeEach(() => _reset());
 
@@ -138,7 +140,7 @@ test("history is cleaned and capped", () => {
 
 // Nothing Caden says is canned: every spoken/written word comes from a model.
 test("not hard-coded: replies and lead-ins only come from model output", async () => {
-  const src = readFileSync(new URL("../worker/brain.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../worker/agent.js", import.meta.url), "utf8");
   for (const m of src.matchAll(/type: "(text|lead)", text: ([^}]+)}/g)) assert.match(m[2], /^(ev\.text|route\.lead)\s*$/, `canned ${m[1]}: ${m[2]}`);
   const leads = [];
   for (const lead of ["Let me look into that for you.", "Pulling up the numbers now."]) {
@@ -151,4 +153,94 @@ test("not hard-coded: replies and lead-ins only come from model output", async (
   assert.notEqual(leads[0], leads[1]);
   const prompts = readFileSync(new URL("../worker/prompts.js", import.meta.url), "utf8");
   assert.match(prompts, /never a stock phrase/);
+});
+
+test("agent: recalls memory into the prompt and files a note with remember", async () => {
+  const store = memStore();
+  applyMemories(store, { memories: [{ id: "nludo", title: "Ludo", body: "Weston's browser game console", kind: "project", cluster: "Projects" }] });
+  let step = 0;
+  let system = "";
+  const m = install((b) => {
+    if (isRoute(b)) return [text('{"tier":"quick"}')];
+    step++;
+    system = b.messages[0].content;
+    if (step === 1) return [call("remember", { title: "Encore", body: "A music app in Ludo", kind: "project", cluster: "Projects", related: ["Ludo"] }), stop("tool_calls")];
+    return [text("Noted."), stop()];
+  });
+  const evs = await collect(ask("Ludo is getting an app called Encore", store));
+  m.restore();
+  assert.match(system, /Ludo \(project, Projects\): Weston's browser game console/);
+  assert.equal(evs[0].type, "recall");
+  const mem = evs.find((e) => e.type === "memory");
+  assert.equal(mem.added[0].title, "Encore");
+  assert.equal(mem.links, 1);
+  assert.equal(store.E.size, 1);
+});
+
+test("agent: weather tool puts its own card on screen, and the model is told", async () => {
+  let toolMsg = "";
+  let step = 0;
+  const m = install((b, key, n, init) => {
+    if (isRoute(b)) return [text('{"tier":"quick"}')];
+    step++;
+    if (step === 1) return [call("get_weather", { place: "Tokyo" }), stop("tool_calls")];
+    toolMsg = b.messages.at(-1).content;
+    return [text("Mild in Tokyo."), stop()];
+  });
+  const orig = globalThis.fetch;
+  const fakeWeather = async (url, init) => {
+    const u = String(url);
+    if (u.includes("geocoding-api")) return Response.json({ results: [{ latitude: 35.7, longitude: 139.7, name: "Tokyo", admin1: "Tokyo" }] });
+    if (u.includes("api.open-meteo.com"))
+      return Response.json({
+        current: { time: "2026-12-16T10:00", temperature_2m: 12.4, apparent_temperature: 11, weather_code: 2, wind_speed_10m: 8, relative_humidity_2m: 50, is_day: 1 },
+        hourly: { time: ["2026-12-16T10:00", "2026-12-16T11:00"], temperature_2m: [12, 13], weather_code: [2, 3], precipitation_probability: [0, 10] },
+        daily: { time: ["2026-12-16", "2026-12-17"], weather_code: [2, 61], temperature_2m_max: [14, 11], temperature_2m_min: [6, 5], precipitation_probability_max: [5, 70] },
+      });
+    return orig(url, init);
+  };
+  globalThis.fetch = fakeWeather;
+  const evs = await collect(ask("weather in tokyo"));
+  globalThis.fetch = orig;
+  m.restore();
+  const scene = evs.find((e) => e.type === "scene")?.scene;
+  assert.equal(scene.kind, "weather");
+  assert.equal(scene.now.temp, 12);
+  assert.equal(scene.days.length, 2);
+  assert.match(toolMsg, /already on screen/);
+  const tools = evs.filter((e) => e.type === "tool");
+  assert.deepEqual(tools.map((t) => t.state), ["start", "done"]);
+  assert.equal(tools[0].note, "Tokyo");
+});
+
+test("agent: plan events, and the step budget stops tools before the allowance runs out", async () => {
+  let step = 0;
+  let toolsOffered = [];
+  const m = install((b) => {
+    if (isRoute(b)) return [text('{"tier":"heavy","lead":"On it."}')];
+    step++;
+    toolsOffered.push(!!b.tools);
+    if (step === 1) return [call("plan", { steps: ["Search", "Compare", "Answer"], current: 0 }), stop("tool_calls")];
+    if (step === 2) return [call("web_search", { query: "x" }), stop("tool_calls")];
+    return [text("Done."), stop()];
+  });
+  let left = 15;
+  const evs = await collect(runAgent(env, { prompt: "research x", store: memStore(), budget: () => left }));
+  m.restore();
+  assert.deepEqual(evs.find((e) => e.type === "plan"), { type: "plan", steps: ["Search", "Compare", "Answer"], current: 0 });
+  assert.equal(evs.filter((e) => e.type === "tool").length, 0, "no lookups once the allowance is low");
+  assert.equal(evs.at(-1).type, "done");
+  assert.ok(toolsOffered.includes(true));
+  left = 10;
+  step = 0;
+  toolsOffered = [];
+  const m2 = install((b) => (isRoute(b) ? [text('{"tier":"quick"}')] : (toolsOffered.push(!!b.tools), [text("Short."), stop()])));
+  await collect(runAgent(env, { prompt: "hi", store: memStore(), budget: () => left }));
+  m2.restore();
+  assert.deepEqual(toolsOffered, [false], "low allowance: answer without tools");
+});
+
+test("weatherScene ignores errors", () => {
+  assert.equal(weatherScene({ error: "x" }), null);
+  assert.equal(weatherScene(null), null);
 });
