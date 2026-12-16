@@ -1,0 +1,111 @@
+/* Caden: visual answer cards (scenes). Shared by the app and the gallery. */
+.scene {
+  background: var(--bg-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  padding: var(--s5);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 24px 60px -30px rgba(0, 0, 0, 0.55);
+  will-change: transform, opacity;
+}
+.scene > header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
+.scene-title { font-size: var(--t-small); color: var(--text-2); font-weight: 500; }
+.scene-meta { font-size: var(--t-micro); color: var(--text-3); }
+.scene-caption { margin-top: var(--s4); font-size: var(--t-small); color: var(--text-3); }
+.layout-side { padding: var(--s4) var(--s5); }
+
+/* stat */
+.stat-value { font-size: var(--t-stat); font-weight: 300; letter-spacing: -0.035em; line-height: 1; font-feature-settings: "tnum"; }
+.layout-side .stat-value { font-size: 44px; }
+.stat-label { margin-top: var(--s3); color: var(--text-2); }
+.stat-delta { margin-top: var(--s2); display: inline-block; font-family: var(--mono); font-size: var(--t-small); padding: 2px 8px; border-radius: 999px; background: var(--surface); color: var(--text-2); }
+.stat-delta.up { color: var(--ion); background: var(--ion-soft); }
+.stat-sub { margin-top: var(--s3); font-size: var(--t-small); color: var(--text-3); }
+
+/* list */
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.list li { display: grid; grid-template-columns: 2.2em 1fr; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hairline); }
+.list li:first-child { border-top: 0; }
+.idx { color: var(--text-3); font-size: var(--t-small); padding-top: 2px; }
+.li-title { font-weight: 500; display: flex; gap: var(--s2); justify-content: space-between; }
+.li-meta { color: var(--text-3); font-size: var(--t-micro); font-weight: 400; }
+.li-detail { color: var(--text-2); font-size: var(--t-small); margin-top: 2px; }
+
+/* table */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: var(--t-small); font-feature-settings: "tnum"; }
+th { text-align: left; font-weight: 500; color: var(--text-3); font-size: var(--t-micro); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 var(--s3) var(--s2) 0; border-bottom: 1px solid var(--hairline-strong); }
+td { padding: var(--s3) var(--s3) var(--s3) 0; border-bottom: 1px solid var(--hairline); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { color: var(--text); font-weight: 500; }
+
+/* chart */
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: var(--hairline); stroke-width: 1; }
+.chart .tick, .wx-spark .tick { fill: var(--text-3); font: 400 11px var(--mono); }
+.scene .line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.series.s0 { stroke: var(--ion); fill: var(--ion); }
+.series.s1 { stroke: var(--text-2); fill: var(--text-2); }
+.series.s2 { stroke: var(--warn); fill: var(--warn); }
+.series.s3 { stroke: var(--text-3); fill: var(--text-3); }
+path.line.series { fill: none; }
+.area { stroke: none; fill-opacity: 0.09; }
+.legend { display: flex; gap: var(--s4); margin-top: var(--s3); font-size: var(--t-small); color: var(--text-2); }
+.scene .key::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+.scene .key.s0 { color: var(--ion); } .scene .key.s1 { color: var(--text-2); } .scene .key.s2 { color: var(--warn); }
+
+/* timeline */
+.timeline { position: relative; padding-left: 22px; display: grid; gap: var(--s4); }
+.tl-rail { position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--hairline-strong); transform-origin: top; animation: rail 900ms var(--ease-out) both; }
+@keyframes rail { from { transform: scaleY(0); } }
+.tl-ev { position: relative; }
+.tl-dot { position: absolute; left: -22px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--bg-raised); border: 1.5px solid var(--ion); }
+.tl-when { font-size: var(--t-micro); color: var(--text-3); }
+.tl-title { font-weight: 500; }
+.tl-detail { font-size: var(--t-small); color: var(--text-2); }
+
+/* compare */
+.compare { display: grid; gap: var(--s3); grid-template-columns: repeat(var(--n, 2), 1fr); }
+.compare.n3 { --n: 3; } .compare.n4 { --n: 4; }
+.cmp { border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--s4); }
+.cmp-name { font-weight: 500; }
+.cmp-verdict { font-size: var(--t-small); color: var(--ion); margin-top: 2px; }
+.cmp ul { margin: var(--s3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s2); font-size: var(--t-small); color: var(--text-2); }
+.cmp li::before { content: "·"; color: var(--text-3); margin-right: 8px; }
+
+/* custom */
+iframe.custom { width: 100%; aspect-ratio: 16 / 10; border: 0; display: block; background: transparent; color-scheme: normal; }
+
+/* weather */
+.wx-head { display: flex; align-items: center; gap: var(--s4); }
+.wx-now { display: flex; align-items: flex-start; }
+.wx-temp { font-size: 56px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; font-feature-settings: "tnum"; }
+.wx-unit { font-size: 18px; color: var(--text-2); margin-top: 6px; margin-left: 2px; }
+.wx-label { color: var(--text-2); font-size: var(--t-small); text-transform: capitalize; margin-top: 4px; }
+.wx-hilo { margin-top: var(--s3); font-size: var(--t-small); color: var(--text-2); white-space: pre; }
+.wx-spark { width: 100%; height: auto; margin-top: var(--s4); overflow: visible; }
+.wx-days { display: grid; gap: 2px; margin-top: var(--s4); border-top: 1px solid var(--hairline); padding-top: var(--s3); }
+.wx-day { display: grid; grid-template-columns: 3.4em 22px 1fr 2.6em; align-items: center; gap: var(--s3); font-size: var(--t-small); padding: 3px 0; }
+.wx-day span:nth-child(3) { text-align: right; }
+.wx-day span:last-child { text-align: right; }
+.wx { overflow: visible; fill: none; stroke: var(--text); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.wx-sun circle { fill: var(--ion); stroke: none; }
+.wx-rays { stroke: var(--ion); transform-origin: 32px 32px; animation: spin 40s linear infinite; }
+.wx-moon { fill: var(--ion-soft); stroke: var(--ion); }
+.wx-cloud { fill: var(--bg-raised); stroke: var(--text); animation: drift 7s var(--ease-in-out) infinite alternate; }
+.wx-back { stroke: var(--text-3); animation-duration: 9s; }
+.wx-rain line, .wx-snow circle { stroke: var(--ion); animation: fall 1.1s linear infinite; }
+.wx-snow circle { fill: var(--ion); stroke: none; animation-duration: 2.4s; }
+.wx-drizzle line { animation-duration: 1.6s; }
+.wx-bolt { fill: var(--warn); stroke: none; animation: flash 3.4s ease-in-out infinite; }
+.wx-fog line { stroke: var(--text-3); animation: drift 5s var(--ease-in-out) infinite alternate; }
+.wx-wind path { stroke: var(--text-2); stroke-dasharray: 60; animation: gust 3s var(--ease-in-out) infinite; }
+.wx-day .wx { stroke-width: 3; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes drift { from { transform: translateX(-1.5px); } to { transform: translateX(2px); } }
+@keyframes fall { from { transform: translateY(-5px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(6px); opacity: 0; } }
+@keyframes flash { 0%, 86%, 100% { opacity: 0.25; } 88%, 92% { opacity: 1; } 90% { opacity: 0.4; } }
+@keyframes gust { 0% { stroke-dashoffset: 60; } 60%, 100% { stroke-dashoffset: 0; } }
+
+
+@media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .wx-rays, .wx-cloud, .wx-rain line, .wx-snow circle, .wx-bolt, .wx-fog line, .wx-wind path, .tl-rail { animation: none; } }
