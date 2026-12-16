@@ -7,7 +7,7 @@
 //   browser's voice if the network voice fails.
 
 import { audio } from "./sfx.js";
-import { API, accessCode } from "./brain.js";
+import { API } from "./brain.js";
 import { speakable } from "./sentences.js";
 
 const rms = (an, buf) => {
@@ -173,7 +173,8 @@ export class Speaker {
     const gen = this.gen;
     return fetch(API + "/v1/speech", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-caden-code": accessCode() },
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ text, ...(this.voice ? { voice: this.voice } : {}) }),
     })
       .then((r) => (r.ok ? r.arrayBuffer() : null))
