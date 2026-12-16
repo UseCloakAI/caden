@@ -21,7 +21,8 @@ const ask = (q, store = memStore()) => runAgent(env, { prompt: q, context: { tim
 beforeEach(() => _reset());
 
 test("parseRoute reads JSON even with chatter around it, and defaults to heavy", () => {
-  assert.deepEqual(parseRoute('Sure! {"tier":"quick","lead":"ignored"} done'), { tier: "quick", lead: "" });
+  assert.deepEqual(parseRoute('Sure! {"tier":"quick","lead":"Checking the weather, one sec."} done'), { tier: "quick", lead: "Checking the weather, one sec." });
+  assert.deepEqual(parseRoute('{"tier":"quick","lead":""}'), { tier: "quick", lead: "" });
   assert.deepEqual(parseRoute('{"tier":"heavy","lead":"Let me dig into flights."}'), { tier: "heavy", lead: "Let me dig into flights." });
   assert.deepEqual(parseRoute("I think quick"), { tier: "heavy", lead: "" });
   assert.deepEqual(parseRoute('{"tier":"medium"}'), { tier: "heavy", lead: "" });

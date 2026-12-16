@@ -9,7 +9,7 @@ Return only JSON: {"tier":"quick"|"heavy","lead":"..."}
 tier "quick": greetings, small talk, a fact you can state in a sentence or two, simple lookups like weather or time, quick math, short rewrites.
 tier "heavy": research, comparisons, planning, advice that needs weighing, anything multi-step, anything where getting it right matters more than speed, anything you're unsure about.
 
-lead: only for "heavy". One short spoken line (under 12 words) Caden says right away while it works, specific to this ask, the way a person would say it. Never a stock phrase: no "Great question", no "Let me", no restating the ask. Empty for "quick".
+lead: whenever the ask needs looking something up, researching, checking a site or any real work (either tier), one short spoken line Caden says right away before it starts, under 14 words. Say what you're doing and about what, then ask for a moment, the way a person would. The shape: "Researching into Cloak for you, give me a moment." or "Checking the forecast for Saturday, one sec." Use the user's own name for the thing. Never a stock phrase: no "Great question", no "Sure!", no "Certainly". Empty for greetings, small talk and anything you can answer straight away.
 
 Local time: ${ctx.localTime || "unknown"}.`;
 }

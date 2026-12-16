@@ -7,7 +7,7 @@
 // closed tab can replay the job when it comes back:
 //   {type:'recall', nodes:[{id,title,cluster,why}]}
 //   {type:'route', tier}            {type:'model', model}
-//   {type:'lead', text}             spoken right away while heavy works
+//   {type:'lead', text}             spoken right away, before the work starts
 //   {type:'plan', steps, current}   the agent's own plan for a multi-step job
 //   {type:'tool', id, name, label, state:'start'|'done'|'error', note}
 //   {type:'memory', added:[{id,title,cluster}], links}
