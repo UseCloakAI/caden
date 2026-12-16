@@ -198,6 +198,7 @@ function setState(s) {
   state = s;
   app.dataset.state = s;
   uni?.setState(s);
+  sfx.think(s === "thinking");
   app.dataset.busy = String(s === "thinking" || !!following);
 }
 
@@ -659,6 +660,7 @@ async function track(job, { speak = false, fresh = false } = {}) {
         cur.job.model = ev.model;
         break;
       case "lead":
+        sfx.lead();
         if (speak) say(ev.text);
         else caption.stream(ev.text + " ");
         break;
@@ -668,16 +670,18 @@ async function track(job, { speak = false, fresh = false } = {}) {
       case "tool":
         if (ev.state === "start") {
           net.request(ev.name, ev.note);
+          sfx.reach();
           agentlog(toolWords(ev, true));
           if (hostFor(ev.name, ev.note)) uni?.jump(0.35);
         } else {
           const t = cur.job.steps.tools?.find((x) => x.id === ev.id);
           net.answer(ev.name || t?.name, t?.note, ev.state !== "error");
+          if (ev.state !== "error") sfx.found();
         }
         break;
       case "memory":
         agentlog(`Keeping ${plural((ev.added || []).length, "new note", "new notes")}`);
-        sfx.scene();
+        sfx.memory();
         loadBrain();
         break;
       case "scene":
@@ -703,6 +707,7 @@ async function track(job, { speak = false, fresh = false } = {}) {
         break;
       case "done":
         cur.job.model = ev.model || cur.job.model;
+        if (!failed) sfx.settle();
         break;
     }
     draw();

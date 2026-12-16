@@ -1,5 +1,5 @@
 // Routing: the fast model reads the ask and picks quick or heavy, and writes
-// the spoken lead-in while heavy works. The agent loop lives in agent.js.
+// the spoken lead-in while the work runs. The agent loop lives in agent.js.
 
 import { complete } from "./nvidia.js";
 import { lineup } from "./models.js";
@@ -21,7 +21,7 @@ export function parseRoute(text) {
     try {
       const j = JSON.parse(m[0]);
       const tier = j.tier === "quick" ? "quick" : j.tier === "heavy" ? "heavy" : null;
-      if (tier) return { tier, lead: tier === "heavy" ? String(j.lead || "").replace(/\s+/g, " ").trim().slice(0, 140) : "" };
+      if (tier) return { tier, lead: String(j.lead || "").replace(/\s+/g, " ").trim().slice(0, 140) };
     } catch {}
   }
   // Can't tell: give it to the smartest model, with no lead-in.
