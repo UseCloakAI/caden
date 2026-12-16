@@ -8,6 +8,8 @@ name = "caden"
 main = "worker/index.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
+# Keep variables set in the Cloudflare dashboard (like ACCESS_CODE as Text) across deploys.
+keep_vars = true
 
 [assets]
 directory = "."
