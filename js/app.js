@@ -1,8 +1,8 @@
-// Caden: the screen. The universe (memory as a solar system), the network
-// panel, the session log, the gate, voice, and following jobs that run on the
-// server whether or not this tab is open.
+// Caden: the screen. The universe (memory as a solar system, labelled in 3D
+// space), the network view, the history drawer, the gate, voice, and following
+// jobs that run on the server whether or not this tab is open.
 
-import { Universe, PALETTE, hash, css } from "./universe.js";
+import { Universe, PALETTE, hash } from "./universe.js";
 import { Net, hostFor } from "./net.js";
 import * as api from "./brain.js";
 import { Stage } from "./scene.js";
@@ -10,7 +10,7 @@ import { SentenceStream } from "./sentences.js";
 import { Mic, Listener, Speaker, BargeIn, canListen } from "./voice.js";
 import { sfx, setSounds, audio } from "./sfx.js";
 import { carry, toks } from "./caption.js";
-import { wordmark } from "./wordmark.js";
+import { stripMarkup } from "./markup.js";
 
 const $ = (id) => document.getElementById(id);
 const app = $("app");
@@ -30,16 +30,13 @@ const store = {
   },
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const mobile = () => matchMedia("(max-width: 760px)").matches;
-const cssVar = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
 
 // Low-end machines (Chromebooks, older phones) get the lite tier: 30 fps cap,
 // fewer points, lower resolution. ?lite forces it, ?full turns it off.
 const lite = params.has("lite") || (!params.has("full") && ((navigator.hardwareConcurrency || 8) <= 4 || /CrOS/.test(navigator.userAgent) || (navigator.deviceMemory || 8) <= 4));
 
-$("wordmark").innerHTML = wordmark("CADEN", { cell: 3, gap: 1 });
-$("gateMark").innerHTML = wordmark("CADEN", { cell: 5, gap: 1 });
+if (lite) app.classList.add("lite");
 setSounds(store.get("sounds", true));
 
 let state = "idle";
@@ -47,8 +44,13 @@ let following = null; // { id, ctrl, job }: the job this tab is watching
 
 // ── the universe ────────────────────────────────────────────────────────────
 let uni = null;
-let labels = [];
-let wiresAt = 0;
+let worldLabels = [];
+let nodeSpans = [];
+let nodeSet = [];
+let byWeight = [];
+let emptyEl = null;
+let labelsAt = 0;
+const NODE_LABELS = 14;
 try {
   uni = new Universe($("universe"), { lite, onFrame: (u, now) => place(now) });
   uni.start();
@@ -58,7 +60,7 @@ try {
 
 const net = new Net($("net"), {
   lite,
-  onStats: (s) => ($("netMeta").textContent = s.live ? `${s.live} OPEN · ${s.packets} PKT` : s.packets ? `IDLE · ${s.packets} PKT` : "IDLE"),
+  onStats: (s) => ($("netMeta").textContent = s.live ? (s.live > 1 ? `${s.live} requests out` : "1 request out") : ""),
 });
 
 // Colour of a memory world, matching the universe.
@@ -68,36 +70,127 @@ function colorOf(cluster) {
   return PALETTE[hash(String(cluster)) % PALETTE.length];
 }
 
-// Labels follow their worlds; wires run from the memory panel to each world.
+// Labels live in the 3D space: every world gets its name; memories get theirs
+// when they matter right now (the one in view, what was just recalled, the
+// world you're visiting, or the heaviest few from far out). They fade with
+// distance and give way to each other instead of piling up.
+function buildLabels() {
+  const box = $("labels");
+  box.textContent = "";
+  worldLabels = uni.clusters.map((cl) => {
+    const el = document.createElement("span");
+    el.className = "wl";
+    el.innerHTML = `${esc(cl.name)}<b>${cl.count || ""}</b>`;
+    box.append(el);
+    return el;
+  });
+  nodeSpans = Array.from({ length: NODE_LABELS }, () => {
+    const el = document.createElement("span");
+    el.className = "nl";
+    el.style.opacity = "0";
+    box.append(el);
+    return el;
+  });
+  emptyEl = document.createElement("span");
+  emptyEl.className = "empty";
+  emptyEl.textContent = "Nothing remembered yet. Talk to me and I'll keep what matters.";
+  emptyEl.hidden = uni.nodes.length > 0;
+  box.append(emptyEl);
+  byWeight = uni.nodes.map((_, i) => i).sort((a, b) => (uni.nodes[b].weight || 1) - (uni.nodes[a].weight || 1));
+  labelsAt = 0;
+}
+
+function pickNodeLabels() {
+  const out = [];
+  const seen = new Set();
+  const add = (ni, cls = "") => {
+    if (ni == null || seen.has(ni) || out.length >= NODE_LABELS) return;
+    seen.add(ni);
+    out.push({ ni, cls });
+  };
+  add(uni.focusNode, "focus");
+  for (const id of uni.recalled) add(uni.nodeIndex?.get(id), "hot");
+  if (uni.focus != null) for (const ni of byWeight) uni.nodes[ni].ci === uni.focus && add(ni);
+  else for (const ni of byWeight.slice(0, 5)) add(ni);
+  return out;
+}
+
+const short = (t, n = 34) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
 function place(now) {
-  if (app.dataset.locked === "true") return;
-  for (let i = 0; i < labels.length; i++) {
+  if (app.dataset.locked === "true" || !uni) return;
+  for (let i = 0; i < worldLabels.length; i++) {
     const s = uni.screenOf(i);
-    const el = labels[i];
+    const el = worldLabels[i];
     if (!s || s.depth < 0.5) {
       el.style.opacity = "0";
       continue;
     }
-    el.style.opacity = uni.focus == null || uni.focus === i ? "1" : "0.35";
-    el.style.transform = `translate(${Math.round(s.x + 14)}px, ${Math.round(s.y - 9)}px)`;
+    el.style.opacity = uni.focus == null ? "0.85" : uni.focus === i ? (uni.focusNode != null ? "0.5" : "1") : "0.2";
+    el.style.transform = `translate(${(s.x + 16).toFixed(1)}px, ${(s.y - 9).toFixed(1)}px)`;
   }
-  if (now - wiresAt < (lite ? 120 : 50) || mobile()) return;
-  wiresAt = now;
-  const list = $("clusters");
-  const top = list.getBoundingClientRect().top;
-  const box = $("universe").getBoundingClientRect();
-  const paths = [];
-  for (let i = 0; i < Math.min(list.children.length, labels.length); i++) {
-    const row = list.children[i];
-    const r = row.getBoundingClientRect();
-    const s = uni.screenOf(i);
-    if (!s || !r.height || r.top < top - 2) continue;
-    const x0 = r.right - box.left;
-    const y0 = r.top + r.height / 2 - box.top;
-    const mx = (x0 + s.x) / 2;
-    paths.push(`<path d="M${x0.toFixed(1)},${y0.toFixed(1)} C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${s.y.toFixed(1)} ${s.x.toFixed(1)},${s.y.toFixed(1)}" stroke="${css(uni.orbits[i].color, row.classList.contains("on") ? 0.6 : 0.18)}"/>`);
+  if (now - labelsAt > 250) {
+    labelsAt = now;
+    nodeSet = pickNodeLabels();
   }
-  $("wires").innerHTML = paths.join("");
+  const boxes = [];
+  const near = uni.focus != null ? 5 : 16;
+  for (let k = 0; k < nodeSpans.length; k++) {
+    const el = nodeSpans[k];
+    const item = nodeSet[k];
+    const s = item && uni.screenOfNode(item.ni);
+    if (!s || s.depth < 0.3) {
+      el.style.opacity = "0";
+      continue;
+    }
+    if (el._ni !== item.ni || el._cls !== item.cls) {
+      el._ni = item.ni;
+      el._cls = item.cls;
+      el.textContent = short(uni.nodes[item.ni].title || "");
+      el.className = "nl " + item.cls;
+      el._w = el.textContent.length * 6.4;
+    }
+    const x = s.x + 10;
+    const y = s.y - 8;
+    const keep = !!item.cls;
+    const hit = boxes.some((b) => x < b.x + b.w && x + el._w > b.x && Math.abs(y - b.y) < 15);
+    if (hit && !keep) {
+      el.style.opacity = "0";
+      continue;
+    }
+    boxes.push({ x, y, w: el._w });
+    const fade = keep ? 1 : Math.max(0.2, Math.min(0.85, 1.5 - s.depth / near));
+    el.style.opacity = fade.toFixed(2);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+  if (emptyEl && !emptyEl.hidden) {
+    const c = uni.screenCore();
+    if (c) emptyEl.style.transform = `translate(${c.x.toFixed(1)}px, ${(c.y + 70).toFixed(1)}px) translateX(-50%)`;
+  }
+  anchorInspector();
+}
+
+// The memory card rides beside its node while the camera glides to it.
+function anchorInspector() {
+  const el = $("inspector");
+  if (el.hidden) return;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  if (mobile()) {
+    el.style.transform = `translate(8px, ${Math.round(innerHeight - h - 136)}px)`;
+    return;
+  }
+  const ni = uni?.nodeIndex?.get(el.dataset.id);
+  const s = ni != null ? uni.screenOfNode(ni) : null;
+  const x = s ? s.x + 36 : (innerWidth - w) / 2;
+  const y = s ? s.y - 46 : 120;
+  const cx = Math.max(16, Math.min(innerWidth - w - 16, x));
+  const cy = Math.max(72, Math.min(innerHeight - h - 140, y));
+  el.style.transform = `translate(${cx.toFixed(1)}px, ${cy.toFixed(1)}px)`;
+}
+
+function showHome(on) {
+  $("homeView").hidden = !on;
 }
 
 // ── state ───────────────────────────────────────────────────────────────────
@@ -105,9 +198,7 @@ function setState(s) {
   state = s;
   app.dataset.state = s;
   uni?.setState(s);
-  const busy = s === "thinking" || !!following;
-  document.querySelector(".brand .dot").className = "dot " + (busy ? "busy" : "ok");
-  $("coreState").textContent = s === "listening" ? "CORE LISTENING" : s === "speaking" ? "CORE SPEAKING" : busy ? "CORE WORKING" : "CORE ONLINE";
+  app.dataset.busy = String(s === "thinking" || !!following);
 }
 
 const stage = new Stage({ center: $("center"), side: $("side"), cues: $("cues"), onLayout: () => (app.dataset.scene = stage.hasCenter ? "center" : "") });
@@ -271,7 +362,13 @@ addEventListener("keydown", (e) => {
     listen();
   }
   if (e.key === "Escape") {
-    if (!$("inspector").hidden) return closeInspector();
+    if (!$("inspector").hidden) {
+      closeInspector();
+      if (uni?.focus != null) uni.flyTo(uni.clusters[uni.focus]?.name);
+      return;
+    }
+    if (app.dataset.history === "open") return setHistory(false);
+    if (uni?.focus != null && !following && state === "idle") return goHome();
     hush();
     stage.clear();
     setState("idle");
@@ -298,123 +395,146 @@ function afterSpeaking() {
   setState("idle");
 }
 
-// ── memory panel ────────────────────────────────────────────────────────────
+// ── memory ──────────────────────────────────────────────────────────────────
 async function loadBrain() {
   const g = await api.brain();
   if (g.error) return g.status === 401 ? lock() : null;
-  uni?.setGraph(g);
-  renderMemory(g);
+  if (uni) {
+    uni.setGraph(g);
+    buildLabels();
+  }
   return g;
 }
 
-function renderMemory(g) {
-  const c = g.counts || { nodes: 0, links: 0, clusters: 0 };
-  $("cNodes").textContent = c.nodes;
-  $("cLinks").textContent = c.links;
-  $("cClusters").textContent = c.clusters;
-  $("memMeta").textContent = c.nodes ? `${c.nodes} NOTES` : "";
-  $("memEmpty").hidden = c.nodes > 0;
-  const shown = uni ? uni.clusters : g.clusters || [];
-  $("clusters").innerHTML = shown.map((cl) => `<li data-cluster="${esc(cl.name)}" style="color:${css(colorOf(cl.name))}"><i></i><span>${esc(cl.name)}</span><em>${cl.count || ""}</em></li>`).join("");
-  $("topNodes").innerHTML = (g.top || []).map((n) => `<li data-id="${esc(n.id)}"><span>${esc(n.title)}</span><em>${n.links}↔</em></li>`).join("");
-  $("labels").innerHTML = uni ? shown.map((cl) => `<span class="lbl" style="color:${css(colorOf(cl.name))}">${esc(cl.name)}<b>${cl.count || ""}</b></span>`).join("") : "";
-  labels = [...$("labels").children];
-  if (uni?.focus != null) markCluster(uni.clusters[uni.focus]?.name);
-}
-
-function markCluster(name) {
-  for (const li of $("clusters").children) li.classList.toggle("on", li.dataset.cluster === name);
-}
-$("clusters").onclick = (e) => {
-  const li = e.target.closest("li");
-  if (!li || !uni) return;
-  sfx.tap();
-  if (uni.focus != null && uni.clusters[uni.focus]?.name === li.dataset.cluster) {
-    uni.home();
-    markCluster(null);
-  } else {
-    uni.flyTo(li.dataset.cluster);
-    markCluster(li.dataset.cluster);
-  }
-};
-$("topNodes").onclick = (e) => {
-  const li = e.target.closest("li");
-  if (li) inspect(li.dataset.id);
-};
-$("homeView").onclick = () => {
+function goHome() {
   uni?.home();
-  markCluster(null);
   closeInspector();
+  showHome(false);
+}
+$("homeView").onclick = () => {
+  goHome();
   sfx.tap();
 };
 
 if (uni) {
-  uni.onCluster = (name) => markCluster(name);
+  uni.onCluster = (name) => {
+    closeInspector();
+    showHome(!!name);
+  };
   uni.onPick = (n) => inspect(n.id);
   uni.onHover = (hit) => {
     const tag = $("hoverTag");
     if (!hit) return (tag.hidden = true);
     tag.hidden = false;
-    tag.textContent = hit.type === "node" ? hit.node.title : hit.cluster.toUpperCase();
+    tag.textContent = hit.type === "node" ? hit.node.title : hit.cluster;
     tag.style.left = hit.x + "px";
     tag.style.top = hit.y + "px";
   };
 }
 
 // ── inspector: one memory up close ──────────────────────────────────────────
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hr ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+};
+
 async function inspect(id) {
+  if (uni && !uni.flyToNode(id)) uni.flyTo(uni.nodes.find((x) => x.id === id)?.cluster);
+  showHome(true);
+  sfx.tap();
   const r = await api.node(id);
   if (r.error) return;
   const { node: n, links } = r;
   const el = $("inspector");
-  el.innerHTML = `<div class="ph"><span>■ MEMORY · ${esc(n.kind).toUpperCase()}</span><button class="key" data-close>CLOSE</button></div>
-    <div class="body">
-      <h3>${esc(n.title)}</h3>
-      <p>${esc(n.body) || "No details yet."}</p>
-      <div class="tags mono"><span style="color:${css(colorOf(n.cluster))}">${esc(n.cluster)}</span><span>USED ${n.used ? clock(n.used) : "NEVER"}</span><span>W ${Number(n.weight || 1).toFixed(1)}</span></div>
-      ${links.length ? `<div class="ph sub" style="padding:8px 0 0;border:0"><span>■ LINKED</span><span class="dim">${links.length}</span></div><ul>${links.map((l) => `<li data-id="${esc(l.id)}"><span>${esc(l.title)}</span><em>${esc(l.rel)}</em></li>`).join("")}</ul>` : ""}
-      <div class="row"><button class="key" data-forget>FORGET</button></div>
-    </div>`;
-  const ni = uni?.nodeIndex?.get(n.id);
-  const s = ni != null ? uni.screenOf(uni.nodes[ni].ci) : null;
-  const x = s ? Math.min(innerWidth - cssVar("--right-w") - 330, Math.max(cssVar("--left-w") + 30, s.x + 40)) : (innerWidth - 300) / 2;
-  el.style.left = Math.max(8, x) + "px";
-  el.style.top = Math.max(70, Math.min(innerHeight - 380, s ? s.y - 80 : 120)) + "px";
-  el.hidden = false;
+  el.innerHTML = `<button class="link x" data-close aria-label="Close">×</button>
+    <p class="kind">${esc(n.cluster)}${n.kind ? ` · ${esc(n.kind)}` : ""}</p>
+    <h3>${esc(n.title)}</h3>
+    ${n.body ? `<p class="body">${esc(n.body)}</p>` : ""}
+    ${links.length ? `<ul class="links">${links.map((l) => `<li><button data-id="${esc(l.id)}"><span>${esc(l.title)}</span><em>${esc(l.rel)}</em></button></li>`).join("")}</ul>` : ""}
+    <div class="foot"><span>${n.used ? `Used ${ago(n.used)}` : "Not used yet"}</span><button class="link" data-forget>Forget</button></div>`;
   el.dataset.id = n.id;
-  uni?.flyTo(n.cluster);
-  markCluster(n.cluster);
-  sfx.tap();
+  if (el.hidden) {
+    el.hidden = false;
+  } else {
+    el.style.animation = "none";
+    void el.offsetWidth;
+    el.style.animation = "";
+  }
+  anchorInspector();
 }
 function closeInspector() {
   $("inspector").hidden = true;
 }
 $("inspector").onclick = async (e) => {
-  if (e.target.closest("[data-close]")) return closeInspector();
-  const li = e.target.closest("li[data-id]");
+  if (e.target.closest("[data-close]")) {
+    closeInspector();
+    if (uni?.focus != null) uni.flyTo(uni.clusters[uni.focus]?.name);
+    return;
+  }
+  const li = e.target.closest("[data-id]");
   if (li) return inspect(li.dataset.id);
   const f = e.target.closest("[data-forget]");
   if (!f) return;
   if (f.dataset.sure !== "1") {
     f.dataset.sure = "1";
-    f.textContent = "FORGET? CLICK AGAIN";
+    f.textContent = "Forget it for good?";
     return;
   }
   await api.forget($("inspector").dataset.id);
   closeInspector();
+  if (uni?.focus != null) uni.flyTo(uni.clusters[uni.focus]?.name);
   loadBrain();
 };
 
-// ── session transcript ──────────────────────────────────────────────────────
-const TYPES = { web_search: "net", read_page: "net", get_weather: "net", recall_memory: "mem", remember: "mem", calculate: "local", get_time: "local" };
+// ── history: what was asked, what Caden did, what it said ───────────────────
+const host = (u) => {
+  try {
+    return new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, "");
+  } catch {
+    return u;
+  }
+};
+// What a tool did, in words. `now` for the live line, past tense for history.
+function toolWords(t, now) {
+  const q = short(String(t.query || t.note || ""), 48);
+  switch (t.name) {
+    case "web_search":
+      return now ? `Searching for “${q}”` : `searched for “${q}”`;
+    case "read_page":
+      return now ? `Reading ${host(q)}` : `read ${host(q)}`;
+    case "get_weather":
+      return (now ? "Checking the weather" : "checked the weather") + (q ? ` in ${q}` : "");
+    case "calculate":
+      return now ? "Working it out" : "did the math";
+    case "get_time":
+      return now ? "Checking the time" : "checked the time";
+    case "recall_memory":
+      return now ? "Looking through memory" : "looked through memory";
+    case "remember":
+      return now ? "Making a note" : "made a note";
+    default:
+      return now ? t.label || "Working" : String(t.label || "worked").toLowerCase();
+  }
+}
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function blocksHtml(steps = {}) {
-  let out = "";
-  if (steps.recall?.length) out += `<div class="blk recall done"><span class="g">◎</span><span class="n">recalled ${steps.recall.length}<small>${esc(steps.recall.map((n) => n.title).slice(0, 3).join(" · "))}</small></span><span class="t">mem</span><span class="s"></span></div>`;
-  if (steps.plan?.steps?.length) out += `<div class="plan">${steps.plan.steps.map((s, i) => `<span class="${i < steps.plan.current ? "done" : i === steps.plan.current ? "now" : ""}">${i + 1} ${esc(s)}</span>`).join("<b>›</b>")}</div>`;
-  for (const t of (steps.tools || []).filter((t) => t.name !== "plan")) out += `<div class="blk ${esc(t.state)}"><span class="g">&gt;_</span><span class="n">${esc(t.name)}<small>${esc(t.note || t.label || "")}</small></span><span class="t">${TYPES[t.name] || "tool"}</span><span class="s"></span></div>`;
-  if (steps.memory?.length) out += `<div class="blk memo done"><span class="g">+</span><span class="n">filed ${steps.memory.length}<small>${esc(steps.memory.map((m) => m.title || m).slice(0, 3).join(" · "))}</small></span><span class="t">mem</span><span class="s"></span></div>`;
-  return out;
+function didLine(steps = {}) {
+  const parts = [];
+  if (steps.recall?.length) parts.push(`recalled ${plural(steps.recall.length, "memory", "memories")}`);
+  const seen = new Set();
+  for (const t of (steps.tools || []).filter((t) => t.name !== "plan")) {
+    const w = toolWords(t, false);
+    if (!seen.has(w)) seen.add(w), parts.push(w);
+  }
+  if (steps.memory?.length) parts.push(`kept ${plural(steps.memory.length, "new note", "new notes")}`);
+  if (parts.length > 4) parts.splice(3, parts.length - 3, `${parts.length - 3} more`);
+  return cap(parts.join(", "));
 }
 
 function turnEl(job) {
@@ -423,9 +543,9 @@ function turnEl(job) {
     el = document.createElement("div");
     el.className = "turn";
     el.dataset.job = job.id;
-    el.innerHTML = `<div class="role you">YOU <time></time></div><div class="msg you"></div><div class="role caden">CADEN <time></time><span class="meta"></span></div><div class="blocks"></div><div class="msg caden"></div>`;
-    el.querySelector(".msg.you").textContent = job.prompt;
-    el.querySelector(".role.you time").textContent = clock(job.created);
+    el.innerHTML = `<div class="ask"><time></time><span></span></div><div class="did"></div><div class="reply"></div>`;
+    el.querySelector(".ask span").textContent = job.prompt;
+    el.querySelector(".ask time").textContent = new Date(job.created).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     $("transcript").append(el);
   }
   return el;
@@ -433,15 +553,16 @@ function turnEl(job) {
 
 function renderJob(job) {
   const el = turnEl(job);
-  el.querySelector(".role.caden time").textContent = clock(job.updated || job.created);
-  el.querySelector(".role .meta").textContent = [job.tier, job.model?.split("/").pop()].filter(Boolean).join(" · ").toUpperCase();
-  const blocks = blocksHtml(job.steps);
-  const b = el.querySelector(".blocks");
-  if (b._html !== blocks) b.innerHTML = b._html = blocks;
-  const msg = el.querySelector(".msg.caden");
   const running = job.status === "queued" || job.status === "running";
-  msg.textContent = job.reply || (running ? "…" : job.status === "interrupted" ? "I was interrupted before I could finish." : job.error || "");
-  msg.classList.toggle("err", !job.reply && !!job.error);
+  const did = el.querySelector(".did");
+  const words = didLine(job.steps);
+  if (did._t !== words) did.textContent = did._t = words;
+  did.classList.toggle("live", running);
+  did.hidden = !words;
+  const msg = el.querySelector(".reply");
+  const reply = stripMarkup(job.reply || "");
+  msg.textContent = reply || (running ? "Working on it…" : job.status === "interrupted" ? "I was interrupted before I could finish." : job.error || "");
+  msg.classList.toggle("err", !reply && !!job.error);
   return el;
 }
 
@@ -449,7 +570,6 @@ function renderTranscript(jobs) {
   const keep = new Set(jobs.map((j) => j.id));
   for (const el of [...$("transcript").children]) if (!keep.has(el.dataset.job)) el.remove();
   for (const j of jobs) if (j.id !== following?.id) renderJob(j);
-  $("logMeta").textContent = jobs.length ? `${jobs.length} TURNS` : "";
   scrollLog();
 }
 let scrollRaf = 0;
@@ -461,6 +581,17 @@ function scrollLog() {
     t.scrollTop = t.scrollHeight;
   });
 }
+
+function setHistory(open) {
+  app.dataset.history = open ? "open" : "";
+  $("historyBtn").setAttribute("aria-expanded", String(open));
+  if (open) scrollLog();
+}
+$("historyBtn").onclick = () => {
+  setHistory(app.dataset.history !== "open");
+  sfx.tap();
+};
+$("historyClose").onclick = () => setHistory(false);
 
 // ── following a job ─────────────────────────────────────────────────────────
 // Events come from the server; this tab can leave and rejoin at any point.
@@ -517,7 +648,7 @@ async function track(job, { speak = false, fresh = false } = {}) {
         if (ev.nodes?.length) {
           uni?.setRecall(ev.nodes.map((n) => n.id));
           net.recall(ev.nodes, (n) => colorOf(n.cluster));
-          agentlog(`recalled ${ev.nodes.length} · ${ev.nodes.map((n) => n.title).slice(0, 3).join(" · ")}`);
+          agentlog(`Recalling ${ev.nodes.length === 1 ? ev.nodes[0].title : plural(ev.nodes.length, "memory", "memories")}`);
         }
         break;
       case "route":
@@ -532,12 +663,12 @@ async function track(job, { speak = false, fresh = false } = {}) {
         else caption.stream(ev.text + " ");
         break;
       case "plan":
-        agentlog(`plan · ${ev.steps?.[ev.current] || ""}`);
+        if (ev.steps?.[ev.current]) agentlog(cap(ev.steps[ev.current]));
         break;
       case "tool":
         if (ev.state === "start") {
           net.request(ev.name, ev.note);
-          agentlog(`${ev.name} · ${ev.label || ""}${ev.note ? " · " + ev.note : ""}`);
+          agentlog(toolWords(ev, true));
           if (hostFor(ev.name, ev.note)) uni?.jump(0.35);
         } else {
           const t = cur.job.steps.tools?.find((x) => x.id === ev.id);
@@ -545,7 +676,7 @@ async function track(job, { speak = false, fresh = false } = {}) {
         }
         break;
       case "memory":
-        agentlog(`filed ${(ev.added || []).length} memories`);
+        agentlog(`Keeping ${plural((ev.added || []).length, "new note", "new notes")}`);
         sfx.scene();
         loadBrain();
         break;
@@ -638,7 +769,6 @@ $("newChat").onclick = async () => {
   $("stop").hidden = true;
   await api.fresh();
   $("transcript").textContent = "";
-  $("logMeta").textContent = "";
   stage.clear();
   caption.reset();
   $("you").textContent = "";
@@ -678,7 +808,7 @@ function showAway(job) {
   $("you").textContent = job.prompt;
   for (const sc of job.scenes || []) stage.show(sc);
   stage.flushCues();
-  caption.stream(job.reply, { end: true });
+  caption.stream(stripMarkup(job.reply || ""), { end: true });
   uni?.jump(0.5);
   sfx.wake();
   api.seen(job.id);
@@ -691,7 +821,7 @@ document.addEventListener("visibilitychange", () => {
 // ── the gate ────────────────────────────────────────────────────────────────
 const digits = [...$("digits").querySelectorAll("input")];
 function gateNote(text, err = false) {
-  $("gateNote").textContent = text || " ";
+  $("gateNote").textContent = text || "Enter your code";
   $("gateNote").classList.toggle("err", err);
 }
 function clearDigits() {
@@ -730,10 +860,10 @@ async function tryCode() {
   $("digits").classList.remove("bad");
   void $("digits").offsetWidth;
   $("digits").classList.add("bad");
-  if (r.wait) gateNote(`TOO MANY TRIES · WAIT ${Math.ceil(r.wait / 60000)} MIN`, true);
-  else if (r.status === 503) gateNote("CADEN ISN'T SET UP YET", true);
-  else if (r.status === 0) gateNote("CAN'T REACH THE CORE", true);
-  else gateNote(r.left != null ? `WRONG CODE · ${r.left} LEFT` : "WRONG CODE", true);
+  if (r.wait) gateNote(`Too many tries. Wait ${plural(Math.ceil(r.wait / 60000), "minute", "minutes")}.`, true);
+  else if (r.status === 503) gateNote("Caden isn't set up yet.", true);
+  else if (r.status === 0) gateNote("Can't reach Caden right now.", true);
+  else gateNote(r.left != null ? `Wrong code. ${plural(r.left, "try", "tries")} left.` : "Wrong code.", true);
   setTimeout(clearDigits, 380);
 }
 
@@ -754,6 +884,7 @@ function lock() {
   $("stop").hidden = true;
   app.dataset.locked = "true";
   closeInspector();
+  setHistory(false);
   clearDigits();
 }
 $("lock").onclick = async () => {
@@ -765,31 +896,10 @@ $("lock").onclick = async () => {
 (async () => {
   const h = await api.health();
   if (h.authed && h.ready) return unlock();
-  if (h.error) gateNote("CAN'T REACH THE CORE", true);
-  else if (!h.ready) gateNote("CADEN ISN'T SET UP YET", true);
+  if (h.error) gateNote("Can't reach Caden right now.", true);
+  else if (!h.ready) gateNote("Caden isn't set up yet.", true);
   clearDigits();
 })();
-
-// ── phone sheets ────────────────────────────────────────────────────────────
-document.querySelector(".tabs").onclick = (e) => {
-  const b = e.target.closest("[data-panel]");
-  if (!b) return;
-  const p = $(b.dataset.panel);
-  const open = !p.classList.contains("open");
-  for (const x of document.querySelectorAll(".panel")) x.classList.remove("open");
-  for (const x of document.querySelectorAll(".tabs .key")) x.setAttribute("aria-pressed", "false");
-  if (open) p.classList.add("open"), b.setAttribute("aria-pressed", "true");
-  sfx.tap();
-};
-
-// ── the strip: clock, quality, frame rate ───────────────────────────────────
-function tickStrip() {
-  const s = uni?.stats();
-  const fps = s?.avg ? Math.round(1000 / s.avg) : 0;
-  $("stripMeta").innerHTML = `<b>${clock(Date.now())}</b><i>/</i><span class="wide">QUALITY <b>${lite ? "LITE" : "FULL"}</b><i>/</i></span>${uni ? `FPS <b>${fps}</b>` : "2D"}`;
-}
-tickStrip();
-setInterval(tickStrip, 1000);
 
 // ── frame stats (?stats) for checking smoothness on real devices ────────────
 if (uni && params.has("stats")) {

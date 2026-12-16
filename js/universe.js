@@ -10,25 +10,26 @@
 // A frame governor trades point counts and resolution for frame time, and lite
 // mode (Chromebooks, ?lite) caps the loop at 30 fps.
 
-import { Spring, SPRINGS, reducedMotion } from "./spring.js";
+import { Spring, Glide, smoother, reducedMotion } from "./spring.js";
 import { Governor, spherePoints } from "./field.js";
 
 export const MAX_CLUSTERS = 16;
 const STRIDE = 11; // pos3, col4, meta3 (cluster, size, seed), hi1
-const CORE_MAX = 6000;
 const HOME = { dist: 15, pitch: 0.32 };
 
-// Amber, ice, mint, violet, gold, cyan, coral, frost: Caden's palette.
+// One warm accent for Caden's own activity (recall, packets, thinking), then
+// restrained cool tints for the memory worlds. Low saturation on purpose.
 export const PALETTE = [
-  [1.0, 0.54, 0.24],
-  [0.56, 0.83, 1.0],
-  [0.5, 1.0, 0.72],
-  [0.74, 0.62, 1.0],
-  [1.0, 0.8, 0.42],
-  [0.4, 0.92, 0.95],
-  [1.0, 0.5, 0.58],
-  [0.86, 0.93, 1.0],
+  [1.0, 0.66, 0.38],
+  [0.64, 0.82, 1.0],
+  [0.56, 0.74, 0.9],
+  [0.7, 0.76, 0.94],
+  [0.6, 0.86, 0.84],
+  [0.8, 0.85, 0.93],
+  [0.72, 0.7, 0.88],
+  [0.86, 0.92, 1.0],
 ];
+export const TINTS = PALETTE.slice(1);
 export const css = (c, a = 1) => `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${a})`;
 
 // ── pure helpers (tested in test/universe.test.js) ──────────────────────────
@@ -59,7 +60,7 @@ export function clusterOrbit(name, index, count = 1) {
     phase: r() * Math.PI * 2,
     speed: 0.16 / Math.sqrt(radius),
     size: 0.26 + 0.09 * Math.cbrt(count),
-    color: PALETTE[(hash(name) + index) % PALETTE.length],
+    color: TINTS[(hash(name) + index) % TINTS.length],
   };
 }
 
@@ -164,7 +165,7 @@ void main() {
     gl_PointSize = size * uPx;
     a *= (0.55 + 0.45 * sin(uTime * (0.6 + aMeta.z) + aMeta.z * 40.0)) * (1.0 - 0.7 * uWarp);
   } else {
-    gl_PointSize = clamp(size * uPx * 9.0 / max(clip.w, 0.1) * (1.0 + aHi * (1.0 + 0.4 * sin(uTime * 6.0))), 1.0, 64.0);
+    gl_PointSize = clamp(size * uPx * 9.0 / max(clip.w, 0.1) * (1.0 + aHi * (0.8 + 0.25 * sin(uTime * 2.2))), 1.0, 64.0);
   }
   vCol = vec4(aCol.rgb, a);
   vHi = aHi;
@@ -311,23 +312,29 @@ export class Universe {
     this.sprite = this.quad();
     this.build();
 
-    // camera + state springs
+    // Camera: every axis glides (soft start, steady travel, exact landing).
+    // tx/ty/tz are the look-at point relative to an anchor: the core, or the
+    // world being followed. That way the camera matches a moving world's
+    // orbit and settles on it precisely instead of trailing behind.
     this.cam = {
-      yaw: new Spring(0.6, SPRINGS.presence),
-      pitch: new Spring(HOME.pitch, SPRINGS.presence),
-      dist: new Spring(HOME.dist + 30, { stiffness: 22, damping: 9, mass: 1 }),
-      tx: new Spring(0, SPRINGS.presence),
-      ty: new Spring(0, SPRINGS.presence),
-      tz: new Spring(0, SPRINGS.presence),
-      px: new Spring(0, SPRINGS.soft),
-      py: new Spring(0, SPRINGS.soft),
+      yaw: new Glide(0.6, 1.2),
+      pitch: new Glide(HOME.pitch, 1.2),
+      dist: new Glide(HOME.dist + 34, 2.4),
+      tx: new Glide(0, 1.6),
+      ty: new Glide(0, 1.6),
+      tz: new Glide(0, 1.6),
+      px: new Glide(0, 1.4),
+      py: new Glide(0, 1.4),
     };
     this.cam.dist.set(HOME.dist);
-    this.warp = new Spring(0, { stiffness: 40, damping: 11, mass: 1 });
-    this.think = new Spring(0, SPRINGS.presence);
+    this.anchor = [0, 0, 0];
+    this.warp = new Glide(0, 0.9);
+    this.warpUntil = 0;
+    this.think = new Glide(0, 0.9);
     this.level = new Spring(0, { stiffness: 300, damping: 22, mass: 1 });
     this.levelSource = null;
-    this.focus = null; // cluster name the camera follows
+    this.focus = null; // index of the world the camera follows
+    this.focusNode = null; // index of the memory it's looking at
     this.clusters = [];
     this.orbits = [];
     this.nodes = [];
@@ -396,7 +403,7 @@ export class Universe {
       const s = Math.sqrt(1 - u * u);
       const d = 70 + r() * 90;
       const p = [Math.cos(th) * s * d, u * d * 0.7, Math.sin(th) * s * d];
-      const tint = r() < 0.12 ? AMBER : r() < 0.3 ? ICE : WHITE;
+      const tint = r() < 0.25 ? ICE : WHITE;
       const a = 0.25 + r() * 0.6;
       stars.push(p, tint, a, -2, 0.8 + r() * 1.6, r());
       streaks.push(p, tint, a * 0.8, -1, 1, 0);
@@ -407,17 +414,8 @@ export class Universe {
     this.vao("stars", stars.data);
     this.vao("streaks", streaks.data);
 
-    // the core
-    const { pos, seed } = spherePoints(CORE_MAX);
-    const core = new Verts(CORE_MAX);
-    for (let i = 0; i < CORE_MAX; i++) {
-      const warm = seed[i] % 1 < 0.22;
-      core.push([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], warm ? AMBER : ICE, 0.5, -3, 1.0, seed[i]);
-    }
-    this.vao("core", core.data);
-
-    // three tilted orbital rings around the core, plus dashed inner rings
-    const rings = new Verts(2400);
+    // two thin orbital rings around the core
+    const rings = new Verts(1000);
     const ring = (rad, tiltX, tiltZ, col, a, seg = 220, dash = 0) => {
       for (let i = 0; i < seg; i++) {
         if (dash && i % dash >= dash / 2) continue;
@@ -432,10 +430,8 @@ export class Universe {
         }
       }
     };
-    ring(2.1, 1.25, 0.18, AMBER, 0.55);
-    ring(2.5, 1.45, -0.42, ICE, 0.42);
-    ring(3.0, 1.1, 0.6, ICE, 0.22, 160, 6);
-    ring(1.75, 1.57, 0, AMBER, 0.18, 120, 4);
+    ring(2.2, 1.25, 0.18, WHITE, 0.26);
+    ring(2.9, 1.45, -0.42, ICE, 0.14);
     this.vao("rings", rings.data);
   }
 
@@ -468,7 +464,7 @@ export class Universe {
       for (let i = 0; i < seg; i++)
         for (const k of [i, i + 1]) {
           orbitPos({ ...o, phase: 0, speed: 1 }, (k / seg) * Math.PI * 2, pt);
-          paths.push(pt, o.color, 0.11, -1, 0, 0);
+          paths.push(pt, o.color, 0.06, -1, 0, 0);
         }
     }
     this.vao("paths", paths.data);
@@ -479,8 +475,8 @@ export class Universe {
       const a = this.nodes[this.nodeIndex.get(e.a)];
       const b = this.nodes[this.nodeIndex.get(e.b)];
       if (!a || !b) continue;
-      edges.push(a.off, this.orbits[a.ci].color, 0.22, a.ci, 0, 0);
-      edges.push(b.off, this.orbits[b.ci].color, 0.22, b.ci, 0, 0);
+      edges.push(a.off, this.orbits[a.ci].color, 0.16, a.ci, 0, 0);
+      edges.push(b.off, this.orbits[b.ci].color, 0.16, b.ci, 0, 0);
     }
     this.vao("edges", edges.data);
     this.writeRecall();
@@ -500,7 +496,7 @@ export class Universe {
     this.recalled = new Set(ids || []);
     this.writeNodes();
     this.writeRecall();
-    for (const id of this.recalled) for (let k = 0; k < 3; k++) this.packets.push({ id, t: -k * 0.28 - Math.random() * 0.4, speed: 0.55 + Math.random() * 0.3 });
+    for (const id of this.recalled) for (let k = 0; k < 2; k++) this.packets.push({ id, t: -k * 0.45 - Math.random() * 0.5, speed: 0.42 + Math.random() * 0.12, lift: 0.18 + Math.random() * 0.2 });
   }
 
   writeRecall() {
@@ -509,8 +505,8 @@ export class Universe {
       const n = this.nodes[this.nodeIndex?.get(id)];
       if (!n) continue;
       const col = this.orbits[n.ci].color;
-      v.push(n.off, col, 0.55, n.ci, 0, 0);
-      v.push([0, 0, 0], ICE, 0.05, -1, 0, 0);
+      v.push(n.off, AMBER, 0.32, n.ci, 0, 0);
+      v.push([0, 0, 0], AMBER, 0.03, -1, 0, 0);
     }
     this.vao("recall", v.data, this.gl.DYNAMIC_DRAW);
   }
@@ -522,27 +518,67 @@ export class Universe {
   setLevelSource(fn) {
     this.levelSource = fn;
   }
-  // A jump to light speed: streaks, a lunge forward, a settle.
+  // Light speed: the warp glides up, holds, glides back down. Streaks, a
+  // wider lens and a slight push in all ride on it, so nothing snaps.
   jump(strength = 1) {
     if (reducedMotion()) return;
-    this.warp.velocity += 7 * strength;
-    this.cam.dist.velocity -= 26 * strength;
+    this.warp.set(Math.max(this.warp.target, strength));
+    this.warpUntil = performance.now() + 380 * strength;
+  }
+
+  // Move the look-at point to a new anchor (a world, or the core) without a
+  // jump: re-express the current offset relative to the new anchor, keeping
+  // its velocity, then glide the offset to where we want to end up.
+  retarget(focus, offset, dist, pitch) {
+    const C = this.cam;
+    const next = focus == null ? [0, 0, 0] : this.centerOf(focus);
+    const axes = [C.tx, C.ty, C.tz];
+    const here = axes.map((g, k) => this.anchor[k] + g.value);
+    const there = next.map((v, k) => v + offset[k]);
+    // longer trips take longer, like a ship: about 1.3 s across a world,
+    // up to 2.6 s across the system
+    const trip = Math.hypot(there[0] - here[0], there[1] - here[1], there[2] - here[2]);
+    const time = Math.min(2.6, 1.1 + Math.sqrt(trip) * 0.32);
+    axes.forEach((g, k) => {
+      const d = this.anchor[k] - next[k];
+      g.value += d;
+      g.lead += d;
+      g.set(offset[k], time);
+    });
+    this.anchor = next;
+    this.focus = focus;
+    C.dist.set(dist, time * 1.1);
+    if (pitch != null) C.pitch.set(pitch, time);
   }
   flyTo(name) {
     const i = this.clusters.findIndex((c) => c.name === name);
     if (i < 0) return this.home();
-    this.focus = i;
-    this.cam.dist.set(3.4 + this.orbits[i].size * 4);
-    this.cam.pitch.set(0.22);
-    this.jump(0.8);
+    this.focusNode = null;
+    this.retarget(i, [0, 0, 0], 3.4 + this.orbits[i].size * 4, 0.22);
+    this.jump(0.45);
+  }
+  // Glide to one memory and hold it in view.
+  flyToNode(id) {
+    const ni = this.nodeIndex?.get(id);
+    if (ni == null) return false;
+    const n = this.nodes[ni];
+    this.focusNode = ni;
+    this.retarget(n.ci, n.off, 1.5 + this.orbits[n.ci].size * 2.2, 0.16);
+    return true;
   }
   home() {
-    this.focus = null;
-    this.cam.tx.set(0);
-    this.cam.ty.set(0);
-    this.cam.tz.set(0);
-    this.cam.dist.set(HOME.dist);
-    this.cam.pitch.set(HOME.pitch);
+    this.focusNode = null;
+    this.retarget(null, [0, 0, 0], HOME.dist, HOME.pitch);
+  }
+  nodePos(ni) {
+    const n = this.nodes[ni];
+    if (!n) return null;
+    const c = this.centerOf(n.ci);
+    return [c[0] + n.off[0], c[1] + n.off[1], c[2] + n.off[2]];
+  }
+  screenOfNode(ni) {
+    const p = this.nodePos(ni);
+    return p && project(this.vp, p, this.cssW, this.cssH);
   }
 
   bind() {
@@ -550,6 +586,7 @@ export class Universe {
     let drag = null;
     c.addEventListener("pointerdown", (e) => {
       drag = { x: e.clientX, y: e.clientY, yaw: this.cam.yaw.target, pitch: this.cam.pitch.target, moved: 0 };
+      this.cam.yaw.time = this.cam.pitch.time = 0.45;
       c.setPointerCapture(e.pointerId);
     });
     c.addEventListener("pointermove", (e) => {
@@ -568,6 +605,7 @@ export class Universe {
       const r = c.getBoundingClientRect();
       if (drag && drag.moved < 6) this.click(e.clientX - r.left, e.clientY - r.top);
       drag = null;
+      this.cam.yaw.time = this.cam.pitch.time = 1.2;
     });
     c.addEventListener("pointerleave", () => {
       this.cam.px.set(0);
@@ -578,7 +616,7 @@ export class Universe {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.cam.dist.set(Math.max(2.5, Math.min(40, this.cam.dist.target * Math.exp(e.deltaY * 0.0012))));
+        this.cam.dist.set(Math.max(1.2, Math.min(40, this.cam.dist.target * Math.exp(e.deltaY * 0.0012))), 0.8);
       },
       { passive: false },
     );
@@ -679,17 +717,11 @@ export class Universe {
       orbitPos(this.orbits[i], t, pt);
       this.centers.set(pt, i * 3);
     }
-    if (this.focus != null && this.orbits[this.focus]) {
-      const c = this.centerOf(this.focus);
-      C.tx.set(c[0]);
-      C.ty.set(c[1]);
-      C.tz.set(c[2]);
-    }
-    if (!still && this.focus == null) C.yaw.set(C.yaw.target + dt * 0.035);
-    for (const k in C) C[k].step(dt);
-    this.warp.set(0);
-    this.warp.step(dt);
-    this.think.step(dt);
+    if (this.focus != null && this.orbits[this.focus]) this.anchor = this.centerOf(this.focus);
+    if (!still && this.focus == null) C.yaw.set(C.yaw.target + dt * 0.03);
+    if (now > this.warpUntil) this.warp.set(0);
+    const glides = [...Object.values(C), this.warp, this.think];
+    for (const g of glides) still ? g.snap(g.target) : g.step(dt);
     this.level.set(this.levelSource ? Math.min(1, Math.max(0, this.levelSource())) : 0);
     this.level.step(dt);
 
@@ -699,11 +731,11 @@ export class Universe {
     const warp = Math.max(0, Math.min(1.5, this.warp.value));
     const yaw = C.yaw.value + C.px.value * 0.06;
     const pitch = C.pitch.value + C.py.value * 0.04;
-    const dist = Math.max(1.5, C.dist.value);
-    const target = [C.tx.value, C.ty.value, C.tz.value];
+    const dist = Math.max(0.8, C.dist.value * (1 - 0.22 * Math.min(1, warp)));
+    const target = [this.anchor[0] + C.tx.value, this.anchor[1] + C.ty.value, this.anchor[2] + C.tz.value];
     const eye = [target[0] + dist * Math.cos(pitch) * Math.sin(yaw), target[1] + dist * Math.sin(pitch), target[2] + dist * Math.cos(pitch) * Math.cos(yaw)];
     // a narrow screen pulls back so the system still fits
-    const fov = (Math.min(1.25, 0.82 + Math.max(0, 1 - W / H) * 0.45) + warp * 0.35);
+    const fov = Math.min(1.25, 0.82 + Math.max(0, 1 - W / H) * 0.45) + warp * 0.28;
     const proj = mat4.perspective(fov, W / H, 0.1, 500);
     const view = mat4.lookAt(eye, target);
     this.vp = mat4.mul(proj, view);
@@ -752,12 +784,26 @@ export class Universe {
     gl.uniformMatrix4fv(this.spriteProg.u.uView, false, view);
     gl.uniformMatrix4fv(this.spriteProg.u.uProj, false, proj);
     gl.bindVertexArray(this.sprite);
-    sprite([-60, 18, -90], 70, PALETTE[3], 0.05);
-    sprite([70, -24, -70], 60, AMBER, 0.035);
-    sprite([10, 40, 90], 80, ICE, 0.04);
-    sprite([0, 0, 0], 4.6 + this.level.value, ICE, 0.18 + 0.12 * this.think.value);
-    sprite([0, 0, 0], 2.0, AMBER, 0.22 + 0.25 * this.level.value);
-    for (let i = 0; i < this.orbits.length; i++) sprite(this.centerOf(i), this.orbits[i].size * 4.5, this.orbits[i].color, 0.16);
+    sprite([10, 40, 90], 90, ICE, 0.025);
+    sprite([-70, -20, -80], 80, PALETTE[2], 0.02);
+    // the core: a star, not a particle cloud. A wide cold halo, a bright body,
+    // a white-hot centre. Voice swells the body; thinking warms it.
+    const lv = this.level.value;
+    const th = this.think.value;
+    sprite([0, 0, 0], 7 + lv * 1.5, ICE, 0.07 + 0.05 * th);
+    sprite([0, 0, 0], 2.1 + lv * 0.9, ICE, 0.32 + 0.2 * lv);
+    sprite([0, 0, 0], 1.5 + th * 0.4, AMBER, 0.22 * th + 0.18 * lv);
+    sprite([0, 0, 0], 0.55 + lv * 0.25, WHITE, 0.95);
+    for (let i = 0; i < this.orbits.length; i++) sprite(this.centerOf(i), this.orbits[i].size * 4, this.orbits[i].color, 0.09);
+    // halos on what matters: the memory in view, and what was just recalled
+    if (this.focusNode != null) {
+      const p = this.nodePos(this.focusNode);
+      if (p) sprite(p, 0.42, WHITE, 0.35);
+    }
+    for (const id of this.recalled) {
+      const p = this.nodePos(this.nodeIndex?.get(id));
+      if (p) sprite(p, 0.5, AMBER, 0.22);
+    }
 
     // lines
     common(this.lineProg);
@@ -773,7 +819,6 @@ export class Universe {
     draw(this.pointProg, "stars", gl.POINTS);
     draw(this.pointProg, "worlds", gl.POINTS);
     draw(this.pointProg, "nodes", gl.POINTS);
-    draw(this.pointProg, "core", gl.POINTS, Math.min(CORE_MAX, this.gov.count));
     this.drawPackets(dt);
 
     this.onFrame?.(this, now);
@@ -781,18 +826,24 @@ export class Universe {
 
   drawPackets(dt) {
     if (!this.packets.length) return;
-    const v = new Verts(this.packets.length);
+    const v = new Verts(this.packets.length * 3);
     const keep = [];
     for (const k of this.packets) {
       k.t += dt * k.speed;
       if (k.t >= 1) continue;
       keep.push(k);
       if (k.t < 0) continue;
-      const n = this.nodes[this.nodeIndex?.get(k.id)];
-      if (!n) continue;
-      const c = this.centerOf(n.ci);
-      const e = 1 - k.t;
-      v.push([(c[0] + n.off[0]) * e, (c[1] + n.off[1]) * e, (c[2] + n.off[2]) * e], WHITE, 0.95, -1, 1.6, 0, 0.6);
+      const P = this.nodePos(this.nodeIndex?.get(k.id));
+      if (!P) continue;
+      // an arc from the memory in to the core: eased at both ends, with a tail
+      const len = Math.hypot(P[0], P[1], P[2]);
+      const ctl = [P[0] * 0.55, P[1] * 0.55 + len * k.lift, P[2] * 0.55];
+      for (let j = 0; j < 3; j++) {
+        const e = smoother(Math.max(0, k.t - j * 0.025));
+        const a = (1 - e) * (1 - e);
+        const b = 2 * (1 - e) * e;
+        v.push([a * P[0] + b * ctl[0], a * P[1] + b * ctl[1], a * P[2] + b * ctl[2]], j ? AMBER : WHITE, j ? 0.45 / j : 0.95, -1, j ? 1.1 : 1.5, 0, j ? 0 : 0.5);
+      }
     }
     this.packets = keep;
     if (!v.n) return;

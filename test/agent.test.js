@@ -141,7 +141,7 @@ test("history is cleaned and capped", () => {
 // Nothing Caden says is canned: every spoken/written word comes from a model.
 test("not hard-coded: replies and lead-ins only come from model output", async () => {
   const src = readFileSync(new URL("../worker/agent.js", import.meta.url), "utf8");
-  for (const m of src.matchAll(/type: "(text|lead)", text: ([^}]+)}/g)) assert.match(m[2], /^(ev\.text|route\.lead)\s*$/, `canned ${m[1]}: ${m[2]}`);
+  for (const m of src.matchAll(/type: "(text|lead)", text: ([^}]+)}/g)) assert.match(m[2], /^(ev\.text|route\.lead|piece)\s*$/, `canned ${m[1]}: ${m[2]}`);
   const leads = [];
   for (const lead of ["Let me look into that for you.", "Pulling up the numbers now."]) {
     _reset();
@@ -152,7 +152,7 @@ test("not hard-coded: replies and lead-ins only come from model output", async (
   }
   assert.notEqual(leads[0], leads[1]);
   const prompts = readFileSync(new URL("../worker/prompts.js", import.meta.url), "utf8");
-  assert.match(prompts, /never a stock phrase/);
+  assert.match(prompts, /never a stock phrase/i);
 });
 
 test("agent: recalls memory into the prompt and files a note with remember", async () => {

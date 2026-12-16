@@ -24,6 +24,7 @@ import { decide } from "./brain.js";
 import { answerPrompt, consolidatePrompt } from "./prompts.js";
 import { TOOLS, TOOL_LABELS, runTool } from "./tools.js";
 import { validateScene } from "../js/scene-schema.js";
+import { TextGuard, parseInlineCalls } from "../js/markup.js";
 import { recall, memoryBlock, parseConsolidation, mergeNode, cleanNode, titleKey, KINDS } from "./memory.js";
 
 export const STEPS = { quick: 4, heavy: 10 };
@@ -134,28 +135,47 @@ export async function* runAgent(env, { history = [], prompt, context = {}, store
   let model = null;
   let shown = 0;
   let wrote = false;
+  let tier = route.tier;
+  let rescued = false;
   for (let step = 0; step < maxSteps; step++) {
     if (budget() < 6) break;
     const last = step === maxSteps - 1 || budget() < 14;
     let text = "";
     let calls = [];
+    // Plain text streams out; anything that looks like markup is held back.
+    const guard = new TextGuard();
+    const emit = function* (piece) {
+      if (!piece) return;
+      text += piece;
+      wrote = true;
+      yield { type: "text", text: piece };
+    };
     try {
-      for await (const ev of streamChat(env, lineup(env, route.tier), { messages: convo, tools: last ? undefined : tools, maxTokens: route.tier === "heavy" ? 4096 : 1200, signal })) {
+      for await (const ev of streamChat(env, lineup(env, tier), { messages: convo, tools: last ? undefined : tools, maxTokens: tier === "heavy" ? 4096 : 1200, signal })) {
         if (ev.type === "start" && ev.model !== model) {
           model = ev.model;
           yield { type: "model", model };
         }
-        if (ev.type === "text") {
-          text += ev.text;
-          wrote = true;
-          yield { type: "text", text: ev.text };
-        }
+        if (ev.type === "text") yield* emit(guard.push(ev.text));
         if (ev.type === "tool_calls") calls = ev.calls;
       }
     } catch (e) {
       if (e?.status === 499 || signal?.aborted) return;
       yield { type: "error", message: e?.status === 503 ? "I can't reach my models right now." : "I lost my train of thought there." };
       return;
+    }
+    const held = guard.finish();
+    yield* emit(held.text);
+    if (held.markup && !calls.length) {
+      // The model wrote its tool calls as text. Read them back; if that fails
+      // and nothing useful was said, hand the step to the heavy lineup once.
+      calls = last ? [] : parseInlineCalls(held.markup, tools);
+      if (!calls.length && !text.trim() && !rescued && tier !== "heavy") {
+        rescued = true;
+        tier = "heavy";
+        step--;
+        continue;
+      }
     }
     if (!calls.length) break;
     convo.push({ role: "assistant", content: text || null, tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments || "{}" } })) });

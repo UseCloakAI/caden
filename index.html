@@ -6,51 +6,36 @@
   <meta name="theme-color" content="#04060a" />
   <meta name="description" content="Caden, your assistant." />
   <title>Caden</title>
-  <link rel="preload" href="fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/scenes.css" />
   <link rel="stylesheet" href="css/app.css" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='16' rx='13' ry='5' fill='none' stroke='%23ff8a3d' stroke-width='1.6' transform='rotate(-20 16 16)'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%238fd3ff'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='16' rx='13' ry='5' fill='none' stroke='%23a8c8ff' stroke-width='1.6' transform='rotate(-20 16 16)'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f2f6ff'/%3E%3C/svg%3E" />
 </head>
 <body>
   <div id="app" data-state="idle" data-locked="true">
     <canvas id="universe" aria-label="Caden's memory, drawn as a solar system. Drag to look around, click a world or a memory."></canvas>
-    <svg id="wires" aria-hidden="true"></svg>
     <div id="labels" aria-hidden="true"></div>
 
-    <header class="strip">
-      <div class="brand"><span id="wordmark"></span><span class="pill"><i class="dot ok"></i><span id="coreState">CORE ONLINE</span></span></div>
-      <div class="strip-meta mono" id="stripMeta"></div>
-      <div class="strip-actions">
-        <button class="key" id="newChat" title="New conversation (memory stays)">NEW</button>
-        <button class="key" id="voiceToggle" aria-pressed="false" title="Speak replies">VOICE</button>
-        <button class="key" id="homeView" title="Back to the whole system">ORBIT</button>
-        <button class="key" id="lock" title="Lock Caden">LOCK</button>
-      </div>
+    <header class="top">
+      <span class="brand">Caden</span>
+      <nav class="actions" aria-label="Caden">
+        <button class="link" id="homeView" hidden>Back to orbit</button>
+        <button class="link" id="newChat" title="Start a new conversation. Memory stays.">New</button>
+        <button class="link" id="historyBtn" aria-expanded="false" aria-controls="history">History</button>
+        <button class="link" id="lock">Lock</button>
+      </nav>
     </header>
 
-    <aside class="panel mem" id="memPanel" aria-label="Memory">
-      <div class="ph"><span>■ MEMORY</span><span class="mono dim" id="memMeta"></span></div>
-      <div class="counts mono">
-        <div><b id="cNodes">0</b><span>NODES</span></div>
-        <div><b id="cLinks">0</b><span>LINKS</span></div>
-        <div><b id="cClusters">0</b><span>WORLDS</span></div>
-      </div>
-      <ul class="clusters" id="clusters"></ul>
-      <div class="ph sub"><span>■ MOST CONNECTED</span></div>
-      <ul class="top mono" id="topNodes"></ul>
-      <p class="empty mono" id="memEmpty">NO MEMORIES YET. TALK TO ME AND I'LL START FILING WHAT MATTERS.</p>
-    </aside>
-
-    <aside class="panel net" id="netPanel" aria-label="Network">
-      <div class="ph"><span>■ NETWORK</span><span class="mono dim" id="netMeta">IDLE</span></div>
+    <aside class="net" id="netPanel" aria-label="Network">
       <canvas id="net" aria-hidden="true"></canvas>
+      <p class="net-meta" id="netMeta"></p>
     </aside>
 
-    <aside class="panel log" id="logPanel" aria-label="Session">
-      <div class="ph"><span>■ SESSION</span><span class="mono dim" id="logMeta"></span></div>
+    <aside class="history" id="history" aria-label="History">
+      <header><h2>History</h2><button class="link" id="historyClose">Close</button></header>
       <div class="transcript" id="transcript" aria-live="polite"></div>
-      <div class="foot mono dim">RUNS ON THE SERVER · YOU CAN CLOSE THIS TAB</div>
+      <p class="foot">Caden works on the server, so you can close this tab and come back.</p>
     </aside>
 
     <main class="stage">
@@ -58,37 +43,33 @@
       <aside class="side" id="side"></aside>
       <aside class="cues" id="cues" aria-live="polite"></aside>
       <section class="talk" id="talk" aria-live="polite">
-        <p class="away mono" id="away" hidden>WHILE YOU WERE AWAY</p>
+        <p class="away" id="away" hidden>While you were away</p>
         <p class="you" id="you"></p>
         <p class="caden" id="said"></p>
       </section>
     </main>
 
     <div class="inspector" id="inspector" hidden></div>
-    <div class="hover-tag mono" id="hoverTag" hidden></div>
+    <div class="hover-tag" id="hoverTag" hidden></div>
 
     <footer class="dock">
-      <div class="agentlog mono" id="agentlog" aria-live="polite"></div>
+      <p class="activity" id="agentlog" aria-live="polite"></p>
       <form class="composer" id="composer" autocomplete="off">
-        <span class="prompt mono" aria-hidden="true">&gt;</span>
-        <input id="ask" name="ask" placeholder="Ask Caden anything" aria-label="Ask Caden" enterkeyhint="send" />
-        <button type="button" class="stop key" id="stop" hidden>STOP</button>
+        <input id="ask" name="ask" placeholder="Ask Caden" aria-label="Ask Caden" enterkeyhint="send" />
+        <button type="button" class="stop" id="stop" hidden>Stop</button>
+        <button type="button" class="icon" id="voiceToggle" aria-pressed="false" aria-label="Speak replies out loud" title="Speak replies out loud">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" /><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+        </button>
         <button type="button" class="mic" id="mic" aria-label="Talk to Caden" title="Talk (hold Space)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
           <span class="mic-ring"></span>
         </button>
       </form>
-      <nav class="tabs mono" aria-label="Panels">
-        <button class="key" data-panel="memPanel">MEMORY</button>
-        <button class="key" data-panel="netPanel">NETWORK</button>
-        <button class="key" data-panel="logPanel">SESSION</button>
-      </nav>
     </footer>
 
     <section class="gate" id="gate" aria-label="Access code">
       <div class="gate-box">
-        <div class="gate-mark" id="gateMark"></div>
-        <p class="gate-label mono">■ ACCESS CODE</p>
+        <h1 class="gate-mark">Caden</h1>
         <form id="gateForm" autocomplete="off">
           <div class="digits" id="digits">
             <input inputmode="numeric" maxlength="1" aria-label="Digit 1" />
@@ -97,7 +78,7 @@
             <input inputmode="numeric" maxlength="1" aria-label="Digit 4" />
           </div>
         </form>
-        <p class="gate-note mono" id="gateNote">&nbsp;</p>
+        <p class="gate-note" id="gateNote">Enter your code</p>
       </div>
     </section>
   </div>

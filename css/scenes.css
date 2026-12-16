@@ -17,7 +17,7 @@
 .stat-value { font-size: var(--t-stat); font-weight: 300; letter-spacing: -0.035em; line-height: 1; font-feature-settings: "tnum"; }
 .layout-side .stat-value { font-size: 44px; }
 .stat-label { margin-top: var(--s3); color: var(--text-2); }
-.stat-delta { margin-top: var(--s2); display: inline-block; font-family: var(--mono); font-size: var(--t-small); padding: 2px 8px; border-radius: 999px; background: var(--surface); color: var(--text-2); }
+.stat-delta { margin-top: var(--s2); display: inline-block; font-feature-settings: "tnum"; font-size: var(--t-small); padding: 2px 8px; border-radius: 999px; background: var(--surface); color: var(--text-2); }
 .stat-delta.up { color: var(--ion); background: var(--ion-soft); }
 .stat-sub { margin-top: var(--s3); font-size: var(--t-small); color: var(--text-3); }
 
@@ -41,7 +41,7 @@ td:first-child { color: var(--text); font-weight: 500; }
 /* chart */
 .chart { width: 100%; height: auto; display: block; overflow: visible; }
 .chart .grid { stroke: var(--hairline); stroke-width: 1; }
-.chart .tick, .wx-spark .tick { fill: var(--text-3); font: 400 11px var(--mono); }
+.chart .tick, .wx-spark .tick { fill: var(--text-3); font: 400 11px var(--font); font-feature-settings: "tnum"; }
 .scene .line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .series.s0 { stroke: var(--ion); fill: var(--ion); }
 .series.s1 { stroke: var(--text-2); fill: var(--text-2); }

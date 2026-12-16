@@ -109,6 +109,7 @@ export function safeUrl(raw) {
 export function htmlToText(html) {
   return String(html)
     .replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?(b|i|em|strong|span|a|u|small|mark|code|sup|sub)\b[^>]*>/gi, "")
     .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
@@ -117,42 +118,140 @@ export function htmlToText(html) {
     .trim();
 }
 
-export async function webSearch({ query }, ctx = {}) {
-  const env = ctx.env || {};
-  if (env.TAVILY_KEY) {
+// Search runs several free sources so one blocked or empty source never ends
+// the search: a keyed API when one is set (Tavily, Brave), Bing's RSS feed,
+// DuckDuckGo's HTML page, and Wikipedia. A site named in the query (like
+// "usecloak.org") is also opened directly, since that's the best source on it.
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const DOMAIN_RE = /\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|io|ai|app|dev|co|gg|me|xyz|edu|gov|us|uk|ca|de|fr|tv|so|sh|info|site|tech|games?))\b/i;
+
+const decodeXml = (s) =>
+  String(s || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+
+export function parseBingRss(xml) {
+  const out = [];
+  for (const m of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const get = (tag) => decodeXml((new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(m[1]) || [])[1]);
+    const url = get("link").trim();
+    if (!/^https?:/.test(url)) continue;
+    out.push({ title: htmlToText(get("title")), url, snippet: htmlToText(get("description")).slice(0, 400) });
+  }
+  return out;
+}
+
+export function parseDdgHtml(html) {
+  const out = [];
+  const links = [...String(html).matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*>[\s\S]*?<\/a>/g)];
+  const snips = [...String(html).matchAll(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td|div)>/g)].map((m) => m[1]);
+  links.forEach((m, i) => {
+    let url = (/href="([^"]+)"/.exec(m[0]) || [])[1] || "";
+    const uddg = url.match(/uddg=([^&]+)/);
+    if (uddg) url = decodeURIComponent(uddg[1]);
+    if (url.startsWith("//")) url = "https:" + url;
+    if (!/^https?:/.test(url) || /duckduckgo\.com\/y\.js/.test(url)) return;
+    out.push({ title: htmlToText(m[0]), url: decodeXml(url), snippet: htmlToText(snips[i] || "").slice(0, 400) });
+  });
+  return out;
+}
+
+async function getText(url, init = {}) {
+  const r = await fetch(url, { ...init, headers: { "user-agent": UA, "accept-language": "en-US,en;q=0.9", ...(init.headers || {}) } });
+  if (!r.ok) throw new Error(`http ${r.status}`);
+  return r.text();
+}
+
+const SOURCES = {
+  async tavily(query, env) {
     const r = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ api_key: env.TAVILY_KEY, query, max_results: 6, include_answer: false }),
+      body: JSON.stringify({ api_key: env.TAVILY_KEY, query, max_results: 6 }),
     });
-    if (r.ok) {
-      const j = await r.json();
-      return { results: (j.results || []).map((x) => ({ title: x.title, url: x.url, snippet: String(x.content || "").slice(0, 400) })) };
-    }
-  }
-  const r = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), { headers: { "user-agent": "Mozilla/5.0 (compatible; Caden/1.0)" } });
-  const html = await r.text();
+    if (!r.ok) throw new Error(`http ${r.status}`);
+    const j = await r.json();
+    return (j.results || []).map((x) => ({ title: x.title, url: x.url, snippet: String(x.content || "").slice(0, 400) }));
+  },
+  async brave(query, env) {
+    const r = await fetch("https://api.search.brave.com/res/v1/web/search?count=6&q=" + encodeURIComponent(query), { headers: { accept: "application/json", "x-subscription-token": env.BRAVE_KEY } });
+    if (!r.ok) throw new Error(`http ${r.status}`);
+    const j = await r.json();
+    return (j.web?.results || []).map((x) => ({ title: htmlToText(x.title), url: x.url, snippet: htmlToText(x.description || "").slice(0, 400) }));
+  },
+  async bing(query) {
+    return parseBingRss(await getText("https://www.bing.com/search?format=rss&setlang=en-US&cc=US&q=" + encodeURIComponent(query)));
+  },
+  async ddg(query) {
+    return parseDdgHtml(await getText("https://html.duckduckgo.com/html/", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "q=" + encodeURIComponent(query) }));
+  },
+  async wikipedia(query) {
+    const j = JSON.parse(await getText("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=4&utf8=1&srsearch=" + encodeURIComponent(query)));
+    return (j.query?.search || []).map((x) => ({ title: x.title, url: "https://en.wikipedia.org/wiki/" + encodeURIComponent(x.title.replace(/ /g, "_")), snippet: htmlToText(x.snippet) }));
+  },
+  // The site itself, when the query names one.
+  async site(query) {
+    const d = DOMAIN_RE.exec(query)?.[1];
+    if (!d) return [];
+    const page = await readPage({ url: "https://" + d.toLowerCase() });
+    if (page.error) return [];
+    return [{ title: page.title || d, url: page.url, snippet: [page.description, page.text.slice(0, 600)].filter(Boolean).join(" ").slice(0, 700), source: "the site itself" }];
+  },
+};
+
+// Cleans the query for engines that don't do operators well.
+const plain = (q) => String(q).replace(/["()]/g, " ").replace(/\s+OR\s+/g, " ").replace(/\s+/g, " ").trim();
+
+export async function webSearch({ query } = {}, ctx = {}) {
+  const env = ctx.env || {};
+  query = String(query || "").trim().slice(0, 300);
+  if (!query) return { error: "Search needs a query." };
+  const seen = new Set();
   const results = [];
-  const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
-  let m;
-  while ((m = re.exec(html)) && results.length < 6) {
-    let url = m[1];
-    const uddg = url.match(/uddg=([^&]+)/);
-    if (uddg) url = decodeURIComponent(uddg[1]);
-    results.push({ title: htmlToText(m[2]), url, snippet: htmlToText(m[3]).slice(0, 400) });
+  const tried = [];
+  const take = (list) => {
+    for (const r of list || []) {
+      const key = String(r.url).replace(/[#?].*$/, "").replace(/\/$/, "");
+      if (!r.url || seen.has(key)) continue;
+      seen.add(key);
+      results.push(r);
+    }
+  };
+  const run = async (name, q = query) => {
+    tried.push(name);
+    try {
+      return await SOURCES[name](q, env);
+    } catch {
+      return [];
+    }
+  };
+  // First wave in parallel: the named site, and the best engine available.
+  const engine = env.TAVILY_KEY ? "tavily" : env.BRAVE_KEY ? "brave" : "bing";
+  const [site, first] = await Promise.all([run("site"), run(engine)]);
+  take(site);
+  take(first);
+  // Fill in from the next sources until there's enough to work with.
+  for (const name of ["bing", "ddg", "wikipedia"]) {
+    if (results.length >= 4) break;
+    if (tried.includes(name)) continue;
+    take(await run(name, name === "wikipedia" ? plain(query) : query));
   }
-  return results.length ? { results } : { error: "No results." };
+  if (!results.length && plain(query) !== query) take(await run("bing", plain(query)));
+  return results.length ? { results: results.slice(0, 8) } : { error: `Nothing came back for "${query}". Try fewer words, or read_page on a site you expect to have it.` };
 }
 
 export async function readPage({ url }) {
   const u = safeUrl(url);
   if (!u) return { error: "That address can't be opened." };
-  const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; Caden/1.0)", accept: "text/html,text/plain" }, redirect: "follow" });
+  const r = await fetch(u, { headers: { "user-agent": UA, accept: "text/html,text/plain" }, redirect: "follow" });
   if (!r.ok) return { error: `The page answered ${r.status}.` };
   const type = r.headers.get("content-type") || "";
   if (!/text|html|json|xml/.test(type)) return { error: `Not a text page (${type}).` };
-  const text = htmlToText(await r.text());
-  return { url: u.href, text: text.slice(0, 9000), truncated: text.length > 9000 };
+  const html = await r.text();
+  const text = htmlToText(html);
+  const title = htmlToText((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || "").slice(0, 200);
+  const description = decodeXml((/<meta[^>]+(?:name|property)=["'](?:og:)?description["'][^>]*content=["']([^"']*)["']/i.exec(html) || /<meta[^>]+content=["']([^"']*)["'][^>]*(?:name|property)=["'](?:og:)?description["']/i.exec(html) || [])[1] || "").slice(0, 400);
+  return { url: r.url || u.href, title, description, text: text.slice(0, 9000), truncated: text.length > 9000 };
 }
 
 // ── calculator: a small parser, no eval ─────────────────────────────────────

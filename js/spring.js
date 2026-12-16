@@ -96,3 +96,48 @@ export function springOut(el, { to = "translateY(-6px) scale(0.99)", speed = "mi
   });
   return a.finished.catch(() => {});
 }
+
+// Glide: ship-like motion for the camera and anything that travels in space.
+// Two critically damped stages in series (target → lead → value), so a move
+// eases out of rest, glides, and settles exactly on the target with no
+// overshoot and no bounce. Retargeting mid-move keeps the current velocity,
+// so a new destination bends the path instead of jerking it. Exact per step
+// (no substeps needed), so it's smooth at 30 fps and 144 fps alike.
+// `time` is roughly how long the move takes to land, in seconds.
+function damp(s, v, target, time, dt) {
+  const w = 2 / Math.max(1e-4, time);
+  const x = w * dt;
+  const e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = s - target;
+  const temp = (v + w * change) * dt;
+  return [target + (change + temp) * e, (v - w * temp) * e];
+}
+
+export class Glide {
+  constructor(value = 0, time = 0.9) {
+    this.value = this.lead = this.target = value;
+    this.v = this.lv = 0;
+    this.time = time;
+  }
+  set(target, time) {
+    this.target = target;
+    if (time) this.time = time;
+  }
+  snap(v) {
+    this.value = this.lead = this.target = v;
+    this.v = this.lv = 0;
+  }
+  step(dt) {
+    if (!(dt > 0)) return this.value;
+    const half = this.time * 0.5;
+    [this.lead, this.lv] = damp(this.lead, this.lv, this.target, half, dt);
+    [this.value, this.v] = damp(this.value, this.v, this.lead, half, dt);
+    return this.value;
+  }
+  get resting() {
+    return Math.abs(this.value - this.target) < 1e-4 && Math.abs(this.v) < 1e-4 && Math.abs(this.lv) < 1e-4;
+  }
+}
+
+// Ease for things that travel a fixed path (packets): soft start, soft land.
+export const smoother = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
