@@ -3,7 +3,7 @@
 #   - KV PROVIDER_KEYS (same namespace as Cloak's keys, read only here)
 #     or a NVIDIA_KEYS secret (comma-separated)
 #   - secrets: ACCESS_CODE (required, Caden stays closed without it),
-#     SESSION_SECRET (signs the session cookie), optional TAVILY_KEY
+#     optional SESSION_SECRET (else the Core makes its own signing key), optional TAVILY_KEY
 name = "caden"
 main = "worker/index.js"
 compatibility_date = "2026-12-01"

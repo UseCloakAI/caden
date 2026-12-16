@@ -46,6 +46,23 @@ const CORE_ROUTES = new Set(["/v1/events", "/v1/state", "/v1/brain", "/v1/node",
 
 const core = (env) => env.CORE.get(env.CORE.idFromName("caden"));
 
+// Session cookies are signed with SESSION_SECRET if set, otherwise with a random
+// key the Core makes once and keeps (fetched once per isolate).
+const keys = new WeakMap();
+async function keyed(env) {
+  if (env.SESSION_SECRET || !env.ACCESS_CODE) return env;
+  let k = keys.get(env.CORE);
+  if (!k) {
+    k = core(env)
+      .fetch("https://core/session-key")
+      .then((r) => r.json())
+      .then((j) => j.key);
+    keys.set(env.CORE, k);
+    k.catch(() => keys.delete(env.CORE));
+  }
+  return { ...env, SESSION_SECRET: await k };
+}
+
 function sameOrigin(request, url) {
   const origin = request.headers.get("origin");
   return !origin || origin === url.origin;
@@ -57,7 +74,7 @@ export default {
     if (!url.pathname.startsWith("/v1/")) return env.ASSETS.fetch(request);
     const ip = request.headers.get("cf-connecting-ip") || "local";
 
-    if (url.pathname === "/v1/health") return json({ ok: true, gated: true, ready: !!env.ACCESS_CODE, authed: await authed(env, request) });
+    if (url.pathname === "/v1/health") return json({ ok: true, gated: true, ready: !!env.ACCESS_CODE, authed: await authed(await keyed(env), request) });
     if (!env.ACCESS_CODE) return json({ error: "Caden isn't set up yet." }, 503);
     if (request.method === "POST" && !sameOrigin(request, url)) return json({ error: "wrong origin" }, 403);
 
@@ -66,11 +83,11 @@ export default {
       const body = await request.json().catch(() => ({}));
       const r = await core(env).fetch("https://core/auth", { method: "POST", body: JSON.stringify({ code: body.code, ip }) });
       const out = await r.json();
-      return json(out, r.status, out.ok ? { "set-cookie": await sessionCookie(env) } : {});
+      return json(out, r.status, out.ok ? { "set-cookie": await sessionCookie(await keyed(env)) } : {});
     }
     if (url.pathname === "/v1/logout" && request.method === "POST") return json({ ok: true }, 200, { "set-cookie": clearCookie() });
 
-    if (!(await authed(env, request))) return json({ error: "access code needed" }, 401);
+    if (!(await authed(await keyed(env), request))) return json({ error: "access code needed" }, 401);
     if (limited(ip, 120)) return json({ error: "slow down a little" }, 429);
 
     if (url.pathname === "/v1/ask" && request.method === "POST") {

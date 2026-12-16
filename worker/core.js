@@ -100,6 +100,16 @@ export class Core {
     this.sql.exec(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, k, String(v));
   }
 
+  // The key that signs session cookies: random, made once, kept here.
+  sessionKey() {
+    let k = this.meta("skey");
+    if (!k) {
+      k = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      this.meta("skey", k);
+    }
+    return k;
+  }
+
   // ── memory store (the interface agent.js expects) ──────────────────────────
   get store() {
     const self = this;
@@ -130,6 +140,8 @@ export class Core {
     switch (path) {
       case "/auth":
         return this.auth(body);
+      case "/session-key":
+        return json({ key: this.sessionKey() });
       case "/ask":
         return this.ask(body);
       case "/events":

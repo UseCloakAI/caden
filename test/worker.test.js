@@ -31,3 +31,15 @@ test("the right code sets a session cookie that opens the API", async () => {
   const foreign = await call(env, "/v1/new", { method: "POST", body: "{}", headers: { cookie, origin: "https://evil.example" } });
   assert.equal(foreign.status, 403);
 });
+
+test("without SESSION_SECRET the Core makes and keeps its own cookie key", async () => {
+  const env = makeEnv({ SESSION_SECRET: "" });
+  const r = await call(env, "/v1/auth", { method: "POST", body: JSON.stringify({ code: "1234" }) });
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get("set-cookie").split(";")[0];
+  assert.equal((await call(env, "/v1/state", { headers: { cookie } })).status, 200);
+  const derived = `caden_s=${Date.now() + 1e6}.00`;
+  assert.equal((await call(env, "/v1/state", { headers: { cookie: derived } })).status, 401);
+  const other = makeEnv({ SESSION_SECRET: "" });
+  assert.equal((await call(other, "/v1/state", { headers: { cookie } })).status, 401, "another Core's key doesn't fit");
+});
