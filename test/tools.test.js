@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calculate, safeUrl, htmlToText, getWeather, getTime, TOOLS } from "../worker/tools.js";
+import { calculate, safeUrl, htmlToText, getWeather, getTime, TOOLS, webSearch, parseBingRss, parseDdgHtml } from "../worker/tools.js";
 import { install } from "./mock-nvidia.js";
 
 test("calculator: precedence, functions, no eval", () => {
@@ -57,4 +57,43 @@ test("every tool has a valid schema", () => {
     assert.ok(t.function.name && t.function.description);
     assert.equal(t.function.parameters.type, "object");
   }
+});
+
+const BING = `<?xml version="1.0"?><rss><channel><title>Bing</title>
+<item><title>Cloak &amp; friends</title><link>https://usecloak.org/</link><description>An &lt;b&gt;AI&lt;/b&gt; platform.</description></item>
+<item><title>Other</title><link>https://example.com/x</link><description>x</description></item></channel></rss>`;
+const DDG = `<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fusecloak.org%2Fabout&amp;rut=1">About <b>Cloak</b></a>
+<a class="result__snippet" href="#">Human centric <b>AI</b>.</a></div>`;
+
+test("search parsers read Bing RSS and DuckDuckGo HTML", () => {
+  assert.deepEqual(parseBingRss(BING)[0], { title: "Cloak & friends", url: "https://usecloak.org/", snippet: "An AI platform." });
+  assert.deepEqual(parseDdgHtml(DDG)[0], { title: "About Cloak", url: "https://usecloak.org/about", snippet: "Human centric AI." });
+});
+
+test("search opens a site named in the query and falls through blocked engines", async () => {
+  const orig = globalThis.fetch;
+  const hits = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    hits.push(u);
+    if (u.startsWith("https://usecloak.org")) return new Response('<html><head><title>Cloak</title><meta name="description" content="An AI human centric platform."></head><body><p>Hello</p></body></html>', { status: 200, headers: { "content-type": "text/html" } });
+    if (u.includes("bing.com")) return new Response("blocked", { status: 403 });
+    if (u.includes("duckduckgo")) return new Response(DDG, { status: 200 });
+    if (u.includes("wikipedia")) return Response.json({ query: { search: [] } });
+    return new Response("", { status: 404 });
+  };
+  const r = await webSearch({ query: '"usecloak.org" OR "use cloak"' }, { env: {} });
+  globalThis.fetch = orig;
+  assert.equal(r.results[0].title, "Cloak");
+  assert.match(r.results[0].snippet, /human centric platform/);
+  assert.ok(r.results.some((x) => x.url === "https://usecloak.org/about"));
+  assert.ok(hits.some((u) => u.includes("duckduckgo")), "fell through to DuckDuckGo");
+});
+
+test("search with every source down says so plainly", async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response("no", { status: 503 });
+  const r = await webSearch({ query: "anything at all" }, { env: {} });
+  globalThis.fetch = orig;
+  assert.match(r.error, /Nothing came back/);
 });
