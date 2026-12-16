@@ -6,22 +6,24 @@
 // Canvas 2D, a handful of shapes, capped at 30 fps and asleep when quiet.
 
 import { hash, rng, css, PALETTE } from "./universe.js";
+import { smoother } from "./spring.js";
 
 const AMBER = PALETTE[0];
 const ICE = PALETTE[1];
-const MINT = PALETTE[2];
+const DIM = PALETTE[2];
+const FAIL = [1.0, 0.56, 0.56];
 
 // Which host a tool talks to, from its name and the note on the event.
 export function hostFor(name, note = "") {
   if (name === "model") return { key: "nvidia", label: "NVIDIA" };
-  if (name === "get_weather") return { key: "open-meteo", label: "OPEN-METEO" };
-  if (name === "web_search") return { key: "search", label: "SEARCH" };
+  if (name === "get_weather") return { key: "open-meteo", label: "Open-Meteo" };
+  if (name === "web_search") return { key: "search", label: "Search" };
   if (name === "read_page") {
     try {
       const h = new URL(/^https?:/i.test(note) ? note : `https://${note}`).hostname.replace(/^www\./, "");
-      if (h && h.includes(".")) return { key: h, label: h.toUpperCase().slice(0, 18) };
+      if (h && h.includes(".")) return { key: h, label: h.slice(0, 24) };
     } catch {}
-    return { key: "web", label: "WEB" };
+    return { key: "web", label: "Web" };
   }
   return null; // calculate, get_time, memory: all local, no network
 }
@@ -121,7 +123,7 @@ export class Net {
     if (!h) return;
     const host = this.host(h.key, h.label);
     this.open.set(h.key, Math.max(0, (this.open.get(h.key) || 1) - 1));
-    for (let k = 0; k < (ok ? 4 : 1); k++) this.send(this.route(host).reverse(), ok ? ICE : PALETTE[6], -k * 0.15);
+    for (let k = 0; k < (ok ? 4 : 1); k++) this.send(this.route(host).reverse(), ok ? ICE : FAIL, -k * 0.15);
   }
   // Model tokens streaming in: a trickle back from the model host.
   stream() {
@@ -129,7 +131,7 @@ export class Net {
     if (now - (this._lastStream || 0) < 220) return;
     this._lastStream = now;
     const host = this.host("nvidia", "NVIDIA");
-    this.send(this.route(host).reverse(), MINT, 0);
+    this.send(this.route(host).reverse(), DIM, 0);
   }
   think(on) {
     const host = this.host("nvidia", "NVIDIA");
@@ -150,7 +152,7 @@ export class Net {
       segs.push(d);
       len += d;
     }
-    this.packets.push({ path, segs, len, t: delay, color, speed: 0.9 + Math.random() * 0.3 });
+    this.packets.push({ path, segs, len, t: delay, color, speed: 0.75 + Math.random() * 0.2 });
     if (this.packets.length > 160) this.packets.shift();
     this.sent++;
     this.wake();
@@ -199,7 +201,7 @@ export class Net {
     c.clearRect(0, 0, w, h);
     c.lineWidth = 1;
     // mesh
-    c.strokeStyle = "rgba(143, 211, 255, 0.07)";
+    c.strokeStyle = "rgba(160, 200, 255, 0.05)";
     c.beginPath();
     for (const [a, b] of this.mesh) {
       c.moveTo(a.x, a.y);
@@ -210,17 +212,14 @@ export class Net {
     for (const host of this.hosts.values()) {
       const live = this.open.get(host.key);
       const age = (now - host.last) / 1000;
-      const a = live ? 0.5 : Math.max(0.08, 0.35 - age * 0.04);
+      const a = live ? 0.42 : Math.max(0.06, 0.26 - age * 0.03);
       c.strokeStyle = css(live ? AMBER : ICE, a);
-      c.setLineDash(live ? [3, 3] : []);
-      c.lineDashOffset = -now / 60;
       c.beginPath();
       const r = this.route(host);
       c.moveTo(r[0].x, r[0].y);
       for (const p of r.slice(1)) c.lineTo(p.x, p.y);
       c.stroke();
     }
-    c.setLineDash([]);
     // memory links
     for (let i = 0; i < this.mem.length; i++) {
       const m = this.mem[i];
@@ -239,16 +238,22 @@ export class Net {
       }
     }
     // routers
-    c.fillStyle = "rgba(143, 211, 255, 0.35)";
-    for (const r of this.routers) c.fillRect(r.x - 1, r.y - 1, 2, 2);
+    c.fillStyle = "rgba(170, 205, 255, 0.28)";
+    for (const r of this.routers) {
+      c.beginPath();
+      c.arc(r.x, r.y, 1.2, 0, Math.PI * 2);
+      c.fill();
+    }
     // hosts
-    c.font = "500 8.5px 'Geist Mono', ui-monospace, monospace";
+    c.font = "450 11px Geist, ui-sans-serif, system-ui, sans-serif";
     c.textBaseline = "middle";
     for (const host of this.hosts.values()) {
       const live = this.open.get(host.key);
-      c.strokeStyle = css(live ? AMBER : ICE, live ? 0.9 : 0.5);
-      c.strokeRect(host.x - 3, host.y - 3, 6, 6);
-      c.fillStyle = css(live ? AMBER : ICE, live ? 0.9 : 0.45);
+      c.fillStyle = css(live ? AMBER : ICE, live ? 0.95 : 0.5);
+      c.beginPath();
+      c.arc(host.x, host.y, live ? 2.6 : 2, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = live ? "rgba(236, 240, 246, 0.92)" : "rgba(160, 172, 188, 0.6)";
       c.textAlign = host.x > w * 0.9 ? "right" : "left";
       c.fillText(host.label, host.x + (c.textAlign === "right" ? -7 : 7), host.y - 8);
     }
@@ -259,22 +264,21 @@ export class Net {
       c.beginPath();
       c.arc(m.x, m.y, 2.4, 0, Math.PI * 2);
       c.fill();
-      c.fillStyle = css(m.color, 0.55);
-      c.fillText(m.title.toUpperCase().slice(0, 12), m.x + 6, m.y - 7);
+      c.fillStyle = "rgba(160, 172, 188, 0.7)";
+      c.fillText(m.title.length > 18 ? m.title.slice(0, 17) + "…" : m.title, m.x + 7, m.y - 8);
     }
     // core
-    const pulse = 0.5 + 0.5 * Math.sin(now / 400);
-    c.strokeStyle = css(AMBER, 0.7);
+    const busy = [...this.open.values()].some(Boolean);
+    const glow = c.createRadialGradient(this.core.x, this.core.y, 0, this.core.x, this.core.y, 16);
+    glow.addColorStop(0, css(busy ? AMBER : ICE, busy ? 0.42 : 0.28));
+    glow.addColorStop(1, css(ICE, 0));
+    c.fillStyle = glow;
     c.beginPath();
-    c.arc(this.core.x, this.core.y, 7 + pulse * 1.5, 0, Math.PI * 2);
-    c.stroke();
-    c.strokeStyle = css(ICE, 0.35);
+    c.arc(this.core.x, this.core.y, 16, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "rgba(240, 246, 255, 0.95)";
     c.beginPath();
-    c.arc(this.core.x, this.core.y, 12, 0, Math.PI * 2);
-    c.stroke();
-    c.fillStyle = css(ICE, 0.95);
-    c.beginPath();
-    c.arc(this.core.x, this.core.y, 2.5, 0, Math.PI * 2);
+    c.arc(this.core.x, this.core.y, 2.6, 0, Math.PI * 2);
     c.fill();
     // packets
     const keep = [];
@@ -283,15 +287,22 @@ export class Net {
       if (p.t >= 1) continue;
       keep.push(p);
       if (p.t < 0) continue;
-      const [x, y] = this.at(p, p.t);
-      const [tx, ty] = this.at(p, Math.max(0, p.t - 0.06));
-      c.strokeStyle = css(p.color, 0.5);
+      // eased along the route: leaves gently, travels, arrives gently
+      const e = smoother(p.t);
+      const [x, y] = this.at(p, e);
+      const [tx, ty] = this.at(p, smoother(Math.max(0, p.t - 0.07)));
+      const g = c.createLinearGradient(tx, ty, x, y);
+      g.addColorStop(0, css(p.color, 0));
+      g.addColorStop(1, css(p.color, 0.6));
+      c.strokeStyle = g;
       c.beginPath();
       c.moveTo(tx, ty);
       c.lineTo(x, y);
       c.stroke();
       c.fillStyle = css(p.color, 1);
-      c.fillRect(x - 1.5, y - 1.5, 3, 3);
+      c.beginPath();
+      c.arc(x, y, 1.6, 0, Math.PI * 2);
+      c.fill();
     }
     this.packets = keep;
     this.onStats?.({ hosts: this.hosts.size, packets: this.sent, live: [...this.open.values()].reduce((a, b) => a + b, 0) });
